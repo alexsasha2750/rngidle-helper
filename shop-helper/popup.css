@@ -864,3 +864,27 @@ html[data-theme="light"] .btn-danger { color: #fff; }
 
 /* Calm mode also stills the menu's own flicker on the Glitch tab. */
 html[data-calm="true"] .glitch-state { animation: none !important; }
+
+/* ---------- jar checker ---------- */
+#jar-form { display: grid; gap: 8px; }
+#jar-form input { height: 40px; font: 500 14px var(--mono); min-width: 0; }
+.jar-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 210px; overflow-y: auto; }
+.jar-pick {
+  width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 10px; text-align: left;
+  padding: 7px 10px; border-radius: 10px; font-size: 13px; color: var(--text);
+  border: 1px solid var(--line); background: rgba(var(--ink), 0.04); cursor: pointer;
+}
+.jar-pick:hover { border-color: rgba(139, 108, 255, 0.6); }
+.jar-pick[aria-pressed="true"] { color: var(--t-accent); background: var(--accent-soft); border-color: rgba(139, 108, 255, 0.7); }
+.jar-pick-name { min-width: 0; overflow-wrap: anywhere; }
+.jar-pick-ep { flex: none; font: 600 11px var(--mono); color: var(--muted); }
+.jar-result { margin-top: 10px; }
+.jar-answer { display: grid; gap: 8px; }
+.jar-badge { margin: 0; font-weight: 700; }
+.jar-verdict { margin: 0; padding: 8px 10px; border-radius: 10px; font-size: 13px; }
+.jar-verdict.is-good { color: var(--t-good, #34d399); background: rgba(52, 211, 153, 0.1); border: 1px solid rgba(52, 211, 153, 0.35); }
+.jar-verdict.is-bad { color: var(--t-bad); background: rgba(251, 113, 133, 0.1); border: 1px solid rgba(251, 113, 133, 0.35); }
+.jar-blocks { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.jar-block { display: grid; gap: 4px; align-content: start; padding: 10px; border-radius: 12px; border: 1px solid var(--line); background: rgba(var(--ink), 0.04); }
+.jar-ep { font: 800 19px/1.2 var(--mono); overflow-wrap: anywhere; }
+.jar-gain { font: 600 12px var(--mono); color: var(--muted); }

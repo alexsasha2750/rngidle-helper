@@ -17,6 +17,7 @@
     <script type="module" src="popup-market.js"></script>
     <script type="module" src="popup-history.js"></script>
     <script type="module" src="popup-settings.js"></script>
+    <script type="module" src="popup-jar.js"></script>
     <script type="module" src="popup-update.js"></script>
     <script type="module" src="popup-launcher.js"></script>
   </head>
@@ -470,6 +471,27 @@
               <p class="fine-print">Preview only · no roll, no EP earned · needs an open RNGidle tab</p>
             </section>
 
+            <section class="card" id="jar-card" aria-labelledby="jar-heading">
+              <div class="section-head">
+                <div>
+                  <h2 id="jar-heading" data-i18n="checker.jarTitle">Jar checker</h2>
+                  <p data-i18n="checker.jarSub">See what a Full Soul Jar’s badge would do to a number.</p>
+                </div>
+              </div>
+              <form id="jar-form" class="checker-form" novalidate>
+                <label class="field-label" for="jar-number" data-i18n="checker.jarNumberLabel">Number you roll</label>
+                <input id="jar-number" type="text" maxlength="250" autocomplete="off" spellcheck="false" data-i18n-attr="placeholder:checker.jarNumberPlaceholder" placeholder="Try 12, -12.5, 3+4i …">
+                <label class="field-label" for="jar-search" data-i18n="checker.jarBadgeLabel">Badge on the jar</label>
+                <input id="jar-search" type="search" autocomplete="off" spellcheck="false" data-i18n-attr="placeholder:checker.jarSearchPlaceholder" placeholder="Search badges…" aria-controls="jar-list">
+                <p class="meta" id="jar-picked" role="status" aria-live="polite" data-i18n="checker.jarNonePicked">No badge picked yet.</p>
+                <ul class="jar-list" id="jar-list" aria-label="Badges"></ul>
+                <p class="fine-print" id="jar-list-empty" hidden data-i18n="checker.jarNoMatch">No badge matches that.</p>
+                <button class="btn btn-primary" id="jar-button" type="submit"><span class="btn-label" data-i18n="checker.jarCheck">Check the jar</span></button>
+              </form>
+              <div class="jar-result" id="jar-result" role="status" aria-live="polite" aria-atomic="true"></div>
+              <p class="fine-print" data-i18n="checker.jarFine">Preview only · nothing is used or rolled · needs an open RNGidle tab. The game works out the real result on its own server, so treat the EP after as an estimate.</p>
+            </section>
+
             <section class="card compare-card" id="number-checker-compare" aria-labelledby="compare-heading" hidden>
               <div class="section-head">
                 <div>
@@ -572,6 +594,15 @@
                 <span><strong data-i18n="settings.gpuLabel">Use the discrete GPU on RNGidle</strong><small data-i18n="settings.gpuHelp">On a laptop with two graphics chips, asks Chrome to run the game on the faster one. Only applies to rngidle.fun.</small></span>
               </label>
               <p class="fine-print" data-i18n="settings.gpuFine">Reload the RNGidle tab after changing this. Chrome decides in the end: it works on computers with two graphics chips, and does nothing on others. It can’t change your system’s graphics settings.</p>
+            </section>
+
+            <section class="card" aria-labelledby="antikick-heading">
+              <h2 id="antikick-heading" data-i18n="settings.antiKickTitle">Inactivity</h2>
+              <label class="filter-option" for="anti-kick">
+                <input id="anti-kick" type="checkbox">
+                <span><strong data-i18n="settings.antiKickLabel">Don’t get disconnected for inactivity</strong><small data-i18n="settings.antiKickHelp">RNGidle disconnects you after 20 minutes without any mouse, key or scroll activity. With this on, the extension sends a harmless scroll signal to the game page every minute so that timer keeps starting over.</small></span>
+              </label>
+              <p class="fine-print" data-i18n="settings.antiKickFine">Needs an open RNGidle tab. RNGidle added the disconnect on purpose and its rules forbid tools that play for you, so this may count against you. It does nothing in the game itself: no clicks, no keys.</p>
             </section>
 
             <section class="card" id="launcher-card" aria-labelledby="launcher-heading"></section>

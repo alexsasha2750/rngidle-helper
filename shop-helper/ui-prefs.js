@@ -35,6 +35,8 @@ export function normalizeUiPrefs(value) {
     potionNumbers: value?.potionNumbers === true,
     // Asks the browser for the high-performance (discrete) GPU for the game page.
     discreteGpu: value?.discreteGpu === true,
+    // Keeps the game's 20 minute inactivity timer from running out (see antikick.js).
+    antiKick: value?.antiKick === true,
     launcher: {
       mode: LAUNCHER_MODES.includes(value?.launcher?.mode) ? value.launcher.mode : 'normal',
       size: LAUNCHER_SIZES.includes(value?.launcher?.size) ? value.launcher.size : 'normal',

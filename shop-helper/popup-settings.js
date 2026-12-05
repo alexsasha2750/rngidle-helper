@@ -5,7 +5,7 @@ import { send } from './popup-format.js';
 
 const $ = id => document.getElementById(id);
 const el = {
-  theme: $('theme-choice'), compact: $('compact-toggle'), calm: $('calm-glitch'), potionNumbers: $('potion-numbers'), gpu: $('discrete-gpu'),
+  theme: $('theme-choice'), compact: $('compact-toggle'), calm: $('calm-glitch'), potionNumbers: $('potion-numbers'), gpu: $('discrete-gpu'), antiKick: $('anti-kick'),
   desktop: $('chan-desktop'), sound: $('chan-sound'), flash: $('chan-flash'), volume: $('sound-volume'),
   testSound: $('test-sound'), testNotify: $('test-notify'),
   eventGlitch: $('event-glitch'), eventPurchase: $('event-purchase'), eventBlack: $('event-black'),
@@ -19,6 +19,7 @@ function render(p) {
   el.calm.checked = p.calmGlitch;
   el.potionNumbers.checked = p.potionNumbers;
   el.gpu.checked = p.discreteGpu;
+  el.antiKick.checked = p.antiKick;
   el.desktop.checked = p.channels.desktop;
   el.sound.checked = p.channels.sound;
   el.flash.checked = p.channels.titleFlash;
@@ -38,6 +39,7 @@ el.compact.addEventListener('change', () => void savePrefs({ compact: el.compact
 el.calm.addEventListener('change', () => void savePrefs({ calmGlitch: el.calm.checked }));
 el.potionNumbers.addEventListener('change', () => void savePrefs({ potionNumbers: el.potionNumbers.checked }));
 el.gpu.addEventListener('change', () => void savePrefs({ discreteGpu: el.gpu.checked }));
+el.antiKick.addEventListener('change', () => void savePrefs({ antiKick: el.antiKick.checked }));
 el.desktop.addEventListener('change', () => void savePrefs({ channels: { desktop: el.desktop.checked } }));
 el.sound.addEventListener('change', () => {
   void savePrefs({ channels: { sound: el.sound.checked } });

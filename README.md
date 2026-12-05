@@ -4,7 +4,7 @@ An experimental Chrome extension for [RNGidle](https://rngidle.fun/) with three 
 
 - **Auto-buy** automatically buys selected items and bundles from Glim's shop, and items from the Black Market, while an RNGidle tab is open.
 - **Glitch** shows Glitch's shelf, lets you pick what to try for, presents his timed trial questions for you to answer, and buys the ware once the game confirms you passed. It also can alert you when he visits.
-- **Number checker** previews the badges and EP a number would earn, without rolling, and shows its rarity.
+- **Number checker** previews the badges and EP a number would earn, without rolling, and shows its rarity. Its **Jar checker** shows whether a Full Soul Jar's badge could go onto a number and what the number would score with it.
 - **Updates and settings:** click the version number at the top of the menu to check for a newer release, and a setting can add the number a variant or badge potion found to the potion result's hover text.
 
 The menu opens from the toolbar icon **and** inside the game itself, so it stays open while you play. The Halloween shop is not supported.
@@ -28,7 +28,7 @@ The menu has five tabs. Your last tab, and whether the in-game menu is open, are
 - **Glitch** shows his shelf and visit timer, with an optional alert and a trial you answer yourself (see below).
 - **Checker** previews a number; tap an example or a recent check to try it, and pin one to compare against the next.
 - **History** lists what the extension bought, or tried to buy, with totals.
-- **Settings** has the theme, compact layout, the floating button's look and position, update checks, the potion-number option, alerts and sounds, and settings backup.
+- **Settings** has the theme, compact layout, the floating button's look and position, update checks, the potion-number option, a switch that keeps the game from disconnecting you for inactivity, alerts and sounds, and settings backup.
 
 ### In-game menu
 

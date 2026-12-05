@@ -11,7 +11,7 @@ import { normalizeUiPrefs, wantsEvent } from './ui-prefs.js';
 import { bundleSignature, rulesOf, withBundleRule } from './bundle.js';
 import { createUpdateService } from './update-service.js';
 import { registerMenuCommands } from './menu-commands.js';
-import { checkCatalogInPage, checkNumberInPage } from './game-page.js';
+import { checkCatalogInPage, checkJarInPage, checkNumberInPage, listBadgesInPage } from './game-page.js';
 import { ensureItemIds } from './item-ids.js';
 
 const ALARM = 'check-shop';
@@ -545,6 +545,47 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         return { ok: false, error: 'Could not access the game engine. Reload the RNGidle tab and try again.' };
       }
     })().then(sendResponse, () => sendResponse({ ok: false, error: 'Could not check that number.' }));
+    return true;
+  }
+  if (message?.type === 'JAR_BADGES' || message?.type === 'CHECK_JAR') {
+    (async () => {
+      const tab = await getTab();
+      if (!tab) return { ok: false, error: 'Open an RNGidle tab and wait for the game to load.' };
+      const listing = message.type === 'JAR_BADGES';
+      const number = typeof message.number === 'string' ? message.number.trim() : '';
+      const badge = typeof message.badge === 'string' ? message.badge : '';
+      if (!listing && (!number || number.length > 250)) return { ok: false, error: 'Enter a number of up to 250 characters.' };
+      if (!listing && !/^[A-Za-z0-9_]{1,80}$/.test(badge)) return { ok: false, error: 'Pick a badge first.' };
+      try {
+        const frames = await chrome.scripting.executeScript(listing
+          ? { target: { tabId: tab.id }, world: 'MAIN', func: listBadgesInPage }
+          : { target: { tabId: tab.id }, world: 'MAIN', func: checkJarInPage, args: [number, badge] });
+        const reply = frames?.[0]?.result;
+        if (!reply?.ok) return { ok: false, error: String(reply?.error || 'The game could not answer.').slice(0, 300) };
+        if (listing) {
+          const badges = (Array.isArray(reply.badges) ? reply.badges : []).slice(0, 2000)
+            .filter(item => item && typeof item.id === 'string' && typeof item.label === 'string')
+            .map(item => ({ id: item.id.slice(0, 80), label: item.label.slice(0, 80), emoji: String(item.emoji ?? '').slice(0, 8), ep: Number(item.ep) || 0, family: String(item.family ?? '').slice(0, 80) }));
+          return { ok: true, badges };
+        }
+        if (typeof reply.number !== 'string' || !Number.isFinite(reply.ep) || typeof reply.badge?.label !== 'string') return { ok: false, error: 'The game returned an unexpected result.' };
+        const after = reply.after && Number.isFinite(reply.after.ep) ? { ep: reply.after.ep, rarity: checkedRarity({ tier: reply.after.rarity }) } : null;
+        return {
+          ok: true,
+          result: {
+            number: reply.number, ep: reply.ep, rarity: checkedRarity({ tier: reply.rarity }),
+            reason: ['already', 'needsDecimal', 'needsNegative', 'needsImaginary'].includes(reply.reason) ? reply.reason : '',
+            after,
+            badge: {
+              id: String(reply.badge.id).slice(0, 80), label: String(reply.badge.label).slice(0, 80), emoji: String(reply.badge.emoji ?? '').slice(0, 8),
+              ep: Number(reply.badge.ep) || 0, family: String(reply.badge.family ?? '').slice(0, 80),
+            },
+          },
+        };
+      } catch {
+        return { ok: false, error: 'Could not access the game. Reload the RNGidle tab and try again.' };
+      }
+    })().then(sendResponse, () => sendResponse({ ok: false, error: 'Could not check that.' }));
     return true;
   }
   if (message?.type === 'SETTINGS_CHANGED') {

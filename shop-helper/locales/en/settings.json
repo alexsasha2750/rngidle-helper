@@ -6,5 +6,9 @@
   "gpuTitle": "Graphics",
   "gpuLabel": "Use the discrete GPU on RNGidle",
   "gpuHelp": "On a laptop with two graphics chips, asks Chrome to run the game on the faster one. Only applies to rngidle.fun.",
-  "gpuFine": "Reload the RNGidle tab after changing this. Chrome decides in the end: it works on computers with two graphics chips, and does nothing on others. It can’t change your system’s graphics settings."
+  "gpuFine": "Reload the RNGidle tab after changing this. Chrome decides in the end: it works on computers with two graphics chips, and does nothing on others. It can’t change your system’s graphics settings.",
+  "antiKickTitle": "Inactivity",
+  "antiKickLabel": "Don’t get disconnected for inactivity",
+  "antiKickHelp": "RNGidle disconnects you after 20 minutes without any mouse, key or scroll activity. With this on, the extension sends a harmless scroll signal to the game page every minute so that timer keeps starting over.",
+  "antiKickFine": "Needs an open RNGidle tab. RNGidle added the disconnect on purpose and its rules forbid tools that play for you, so this may count against you. It does nothing in the game itself: no clicks, no keys."
 }
