@@ -25,12 +25,6 @@
     if (message.type === 'SITE_SHOP') return jsonRequest('/api/shop');
     if (message.type === 'SITE_BLACK_MARKET') return jsonRequest('/api/black-market');
     if (message.type === 'SITE_INVENTORY') return jsonRequest('/api/inventory');
-    if (message.type === 'SITE_CATALOG_HASH') {
-      const response = await fetch('/shop-items.js', { cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.timeout(20000) });
-      if (!response.ok) return { ok: false, status: response.status, error: 'Could not check the current shop catalogue.' };
-      const hash = await crypto.subtle.digest('SHA-256', await response.arrayBuffer());
-      return { ok: true, data: Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2, '0')).join('') };
-    }
     if (message.type === 'SITE_BUY') {
       const identity = await jsonRequest('/api/identity');
       if (!identity.ok) return identity;
@@ -83,7 +77,7 @@
     return { ok: false, status: 400, error: 'Unknown request.' };
   }
 
-  const TYPES = new Set(['SITE_IDENTITY', 'SITE_SHOP', 'SITE_INVENTORY', 'SITE_CATALOG_HASH', 'SITE_BUY', 'SITE_BLACK_MARKET',
+  const TYPES = new Set(['SITE_IDENTITY', 'SITE_SHOP', 'SITE_INVENTORY', 'SITE_BUY', 'SITE_BLACK_MARKET',
     'SITE_BUY_BLACK_MARKET', 'SITE_GLITCH', 'SITE_GLITCH_TRIAL', 'SITE_GLITCH_ANSWER', 'SITE_GLITCH_BUY']);
 
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {

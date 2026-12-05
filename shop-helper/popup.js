@@ -1,6 +1,7 @@
-import { defaultBundle, fromLegacyRule, normalizeBundle } from "./bundle.js";
+import { blockedBy, BUNDLE_UID, defaultBundle, fromLegacyRule, normalizeBundle } from "./bundle.js";
 import { createBundlePanel } from "./popup-bundle.js";
 import { normalizeRarity, rarityPill, rarityTitle, setRarity } from "./popup-rarity.js";
+import { ensureItemIds } from "./item-ids.js";
 
 const state = {
   catalog: [],
@@ -82,14 +83,27 @@ const elements = {
 const bundlePanel = createBundlePanel({
   getBundle: () => state.draft.bundle,
   patch(change) {
-    state.draft.bundle = normalizeBundle({ ...state.draft.bundle, ...change });
+    const before = state.draft.bundle;
+    const next = { ...before, ...change };
+    // Switching bundle buying back on starts it fresh, like removing and re-adding an item does:
+    // a finished or doubtful earlier run must not keep blocking it.
+    if (change.enabled === true && !before.enabled && blockedBy(getProgress(before.uid || BUNDLE_UID))) next.uid = freshBundleUid();
+    state.draft.bundle = normalizeBundle(next);
     markDirty();
+  },
+  rearm() {
+    state.draft.bundle = normalizeBundle({ ...state.draft.bundle, uid: freshBundleUid() });
+    markDirty(globalThis.shopHelperI18n.t("bundle.rearmed"));
   },
   canEdit: () => state.ready && !state.saving,
   getCatalog: () => state.catalog,
   getNames: () => new Map(state.catalog.map((item) => [item.id, item.name])),
   getProgress: (uid) => getProgress(uid),
 });
+
+function freshBundleUid() {
+  return newUid(state.draft.rules.map((rule) => rule.uid));
+}
 
 function defaultBlackMarket() {
   return {
@@ -1145,13 +1159,14 @@ function bindEvents() {
 }
 
 function readStorage() {
-  return new Promise((resolve, reject) => {
+  // Saved item ids are moved to the game's current ids before the menu shows or re-saves them.
+  return ensureItemIds(chrome.storage.local).catch(() => {}).then(() => new Promise((resolve, reject) => {
     chrome.storage.local.get(null, (result) => {
       const error = chrome.runtime.lastError;
       if (error) reject(new Error(error.message));
       else resolve(result || {});
     });
-  });
+  }));
 }
 
 function loadCatalog() {

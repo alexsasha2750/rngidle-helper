@@ -120,7 +120,7 @@
     "price": 8000000000
   },
   {
-    "id": "rarity_singularity",
+    "id": "rarity_voidborne",
     "name": "Voidborne Potion",
     "price": 50000000000
   },
@@ -140,7 +140,7 @@
     "price": 10000000000000
   },
   {
-    "id": "rarity_true_singularity",
+    "id": "rarity_singularity",
     "name": "Singularity Potion",
     "price": 25000000000000
   },
@@ -250,17 +250,17 @@
     "price": 30000000
   },
   {
-    "id": "dss",
+    "id": "digit_splitter",
     "name": "Digit Splitter",
     "price": 20000000
   },
   {
-    "id": "rss",
+    "id": "roulette_splitter",
     "name": "Roulette Splitter",
     "price": 10000000
   },
   {
-    "id": "sss",
+    "id": "slot_splitter",
     "name": "Slot Splitter",
     "price": 15000000
   },
@@ -290,17 +290,17 @@
     "price": 20000000000
   },
   {
-    "id": "tour_ticket",
+    "id": "tournament_ticket",
     "name": "Tournament Ticket",
     "price": 2000000000000
   },
   {
-    "id": "minigame",
+    "id": "minigame_ticket",
     "name": "Minigame Ticket",
     "price": 50000000
   },
   {
-    "id": "coin",
+    "id": "gold_coin",
     "name": "Gold Coin",
     "price": 10000000
   }

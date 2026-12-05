@@ -4,9 +4,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { localDay } from '../safety.js';
+import { checkCatalogInPage } from '../game-page.js';
 
 const catalog = JSON.parse(await fs.readFile(new URL('../catalog.json', import.meta.url)));
-const version = JSON.parse(await fs.readFile(new URL('../catalog-version.json', import.meta.url)));
 const blackCatalog = [{ id: 'market_item', name: 'Market Item', price: 75 }, { id: 'other_item', name: 'Other Item', price: 50 }];
 const priceOf = id => catalog.find(item => item.id === id).price;
 const clone = value => (value === undefined ? undefined : structuredClone(value));
@@ -65,7 +65,6 @@ async function boot({ storage = {}, session = true } = {}) {
       case 'SITE_SHOP': return { ok: true, data: clone(world.shop) };
       case 'SITE_BLACK_MARKET': return { ok: true, data: clone(world.market) };
       case 'SITE_INVENTORY': return { ok: true, data: { wallet: clone(world.shop.wallet) } };
-      case 'SITE_CATALOG_HASH': return { ok: true, data: version.sha256 };
       case 'SITE_BUY': {
         const p = message.purchase;
         if (!world.completed.has(p.requestId)) {
@@ -103,13 +102,19 @@ async function boot({ storage = {}, session = true } = {}) {
       onClicked: event('notificationClick'),
     },
     windows: { update: async (id, info) => { focused.push(['window', id, info]); } },
+    scripting: { executeScript: async request => {
+      assert.equal(request.func, checkCatalogInPage, 'the only thing this extension runs in the game page here is the price check');
+      assert.equal(request.world, 'MAIN');
+      const reply = world.catalog ? world.catalog(request) : { ok: true, checked: request.args[0].length, changed: [] };
+      return [{ result: reply }];
+    } },
     tabs: {
       query: async () => clone(world.tabs),
       update: async (id, info) => { focused.push(['tab', id, info]); },
       sendMessage: async (_tab, message) => { sent.push(clone(message)); return answer(message); },
     },
   };
-  const files = { 'catalog.json': catalog, 'catalog-version.json': version, 'black-catalog.json': blackCatalog, 'glitch-catalog.json': [] };
+  const files = { 'catalog.json': catalog, 'black-catalog.json': blackCatalog, 'glitch-catalog.json': [] };
   globalThis.fetch = async url => ({ ok: true, json: async () => clone(files[url]) });
   await import(`../background.js?instance=${++instance}`);
   const send = message => new Promise((resolve, reject) => {
@@ -176,7 +181,7 @@ test('a dry run on the Black Market simulates one deal per visit', async () => {
   assert.deepEqual(h.data.dryRunSeen, { 'blackMarket:market_item': '91:0' });
 });
 
-test('a purchase already sent is still retried for real during a dry run', async () => {
+test('dry run defers pending purchases, even if the worker stopped before sending', async () => {
   const pendingPurchase = {
     uid: 'a', item: 'luck_3', name: 'Luck Potion III', qty: 1, price: 250000, ruleQuantity: 1, mode: 'once',
     key: '10:0', slot: 10, accountId: 'account-1', requestId: 'req-old',
@@ -185,12 +190,16 @@ test('a purchase already sent is still retried for real during a dry run', async
     settings: { enabled: true, rules: [{ ...ruleA, quantity: 1 }, ruleB], safety: { dryRun: true } }, boundAccount: 'account-1', pendingPurchase,
   } });
   await h.check();
-  assert.deepEqual(h.sentOf('SITE_BUY').map(message => message.purchase.requestId), ['req-old']);
+  assert.equal(h.sentOf('SITE_BUY').length, 0);
+  assert.deepEqual(h.data.pendingPurchase, pendingPurchase);
+  assert.equal(h.data.spend, undefined);
+  assert.match(h.data.runStatus.message, /unfinished purchase was not retried/);
+
+  h.data.settings.safety.dryRun = false;
+  await h.check();
+  assert.equal(h.sentOf('SITE_BUY')[0].purchase.requestId, 'req-old');
   assert.equal(h.data.pendingPurchase, undefined);
   assert.equal(h.data.progress.a.status, 'complete');
-  assert.equal(h.data.spend.dayTotal, 250000);
-  assert.deepEqual(h.data.history.map(entry => [entry.result, entry.item]), [['bought', 'luck_3'], ['dryrun', 'luck_2']]);
-  assert.equal(h.data.runStatus.message, 'Dry run: would have bought 1 item(s) — nothing was spent.');
 });
 
 test('a daily cap limits quantities, blames itself only when it blocked something, and resets at midnight', async () => {
@@ -277,9 +286,9 @@ test('the cap also holds back Black Market deals', async () => {
 
 test('switching on a dry run while a purchase is being prepared stops that purchase', async () => {
   const h = await boot({ storage: { settings: { enabled: true, rules: [ruleA] } } });
-  h.world.replies.SITE_CATALOG_HASH = () => {
+  h.world.catalog = () => {
     h.data.settings.safety = { dryRun: true };
-    return { ok: true, data: version.sha256 };
+    return { ok: true, checked: 1, changed: [] };
   };
   await h.check();
   assert.equal(h.sentOf('SITE_BUY').length, 0);
@@ -489,4 +498,20 @@ test('an old “Any bundle” rule and the new setting never both buy', async ()
   await h.check();
   assert.equal(h.sentOf('SITE_BUY').length, 0, 'the new setting is off, so the migrated-away rule does nothing');
   assert.equal(h.data.runStatus.message, 'Choose items to watch.');
+});
+
+test('a game tab joining during an alarm check gets a fresh shop check', async () => {
+  const h = await boot({ storage: {
+    settings: { enabled: true, rules: [ruleA], blackMarket: { enabled: true } },
+  } });
+  let finishIdentity;
+  h.world.replies.SITE_IDENTITY = () => new Promise(resolve => { finishIdentity = resolve; });
+  const alarm = h.alarm('check-shop');
+  await waitFor(() => finishIdentity);
+  const joins = [h.send({ type: 'SITE_READY' }), h.send({ type: 'SITE_READY' })];
+  delete h.world.replies.SITE_IDENTITY;
+  finishIdentity({ ok: true, data: { user: null } });
+  await Promise.all([alarm, ...joins]);
+  assert.equal(h.sentOf('SITE_BUY').length, 1);
+  assert.equal(h.sentOf('SITE_BUY_BLACK_MARKET').length, 1);
 });
