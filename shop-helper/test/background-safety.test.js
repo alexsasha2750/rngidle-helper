@@ -4,9 +4,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { localDay } from '../safety.js';
+import { checkCatalogInPage } from '../game-page.js';
 
 const catalog = JSON.parse(await fs.readFile(new URL('../catalog.json', import.meta.url)));
-const version = JSON.parse(await fs.readFile(new URL('../catalog-version.json', import.meta.url)));
 const blackCatalog = [{ id: 'market_item', name: 'Market Item', price: 75 }, { id: 'other_item', name: 'Other Item', price: 50 }];
 const priceOf = id => catalog.find(item => item.id === id).price;
 const clone = value => (value === undefined ? undefined : structuredClone(value));
@@ -65,7 +65,6 @@ async function boot({ storage = {}, session = true } = {}) {
       case 'SITE_SHOP': return { ok: true, data: clone(world.shop) };
       case 'SITE_BLACK_MARKET': return { ok: true, data: clone(world.market) };
       case 'SITE_INVENTORY': return { ok: true, data: { wallet: clone(world.shop.wallet) } };
-      case 'SITE_CATALOG_HASH': return { ok: true, data: version.sha256 };
       case 'SITE_BUY': {
         const p = message.purchase;
         if (!world.completed.has(p.requestId)) {
@@ -103,13 +102,19 @@ async function boot({ storage = {}, session = true } = {}) {
       onClicked: event('notificationClick'),
     },
     windows: { update: async (id, info) => { focused.push(['window', id, info]); } },
+    scripting: { executeScript: async request => {
+      assert.equal(request.func, checkCatalogInPage, 'the only thing this extension runs in the game page here is the price check');
+      assert.equal(request.world, 'MAIN');
+      const reply = world.catalog ? world.catalog(request) : { ok: true, checked: request.args[0].length, changed: [] };
+      return [{ result: reply }];
+    } },
     tabs: {
       query: async () => clone(world.tabs),
       update: async (id, info) => { focused.push(['tab', id, info]); },
       sendMessage: async (_tab, message) => { sent.push(clone(message)); return answer(message); },
     },
   };
-  const files = { 'catalog.json': catalog, 'catalog-version.json': version, 'black-catalog.json': blackCatalog, 'glitch-catalog.json': [] };
+  const files = { 'catalog.json': catalog, 'black-catalog.json': blackCatalog, 'glitch-catalog.json': [] };
   globalThis.fetch = async url => ({ ok: true, json: async () => clone(files[url]) });
   await import(`../background.js?instance=${++instance}`);
   const send = message => new Promise((resolve, reject) => {
@@ -281,9 +286,9 @@ test('the cap also holds back Black Market deals', async () => {
 
 test('switching on a dry run while a purchase is being prepared stops that purchase', async () => {
   const h = await boot({ storage: { settings: { enabled: true, rules: [ruleA] } } });
-  h.world.replies.SITE_CATALOG_HASH = () => {
+  h.world.catalog = () => {
     h.data.settings.safety = { dryRun: true };
-    return { ok: true, data: version.sha256 };
+    return { ok: true, checked: 1, changed: [] };
   };
   await h.check();
   assert.equal(h.sentOf('SITE_BUY').length, 0);

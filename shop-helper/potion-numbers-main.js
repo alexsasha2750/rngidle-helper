@@ -1,9 +1,9 @@
-// "Show potion numbers": a potion's result chip in the bulk-roll potion table says only how much EP
-// its best number reached ("… · best 1.2M EP") when hovered, though the game keeps the number itself
-// (variant and badge potions alike). With the setting on, this adds " · number …" right after that
-// EP figure. It runs in the page's own world to read the game's potion log and only rewrites
-// hover text: nothing is sent to the game and nothing it computes is changed.
-// potion-numbers.js (extension world) switches it with the data attribute below.
+// "Show potion numbers": the potion panel's result chips say what a potion did when hovered, and the
+// game keeps the best number it reached (variant and badge potions alike) in the same log. With the
+// setting on, this adds " · number …" right after the chip's own text. It runs in the page's own
+// world and only rewrites hover text: nothing is sent to the game and nothing it computes changes.
+// The log is read from the panel's own React state, so no game file has to be named (they are
+// renamed on every rebuild). potion-numbers.js (extension world) switches it with the attribute.
 (() => {
   const ATTR = 'data-shop-helper-potion-numbers';
   const MARK = 'shNumber';
@@ -16,8 +16,8 @@
   // The chips on screen are the last few entries of the log, oldest first. Adding is idempotent
   // and `on = false` takes our text back out.
   function retitle(chips, log, on) {
-    if (!chips.length || !Array.isArray(log)) return;
-    const entries = log.slice(Math.max(0, log.length - chips.length));
+    if (!chips.length) return;
+    const entries = Array.isArray(log) ? log.slice(Math.max(0, log.length - chips.length)) : [];
     chips.forEach((chip, index) => {
       const added = chip.dataset?.[MARK] || '';
       let title = chip.getAttribute('title') || '';
@@ -28,44 +28,59 @@
     });
   }
 
-  function apply(log, on) {
+  const fiberOf = node => {
+    const key = Object.keys(node).find(name => name.startsWith('__reactFiber$'));
+    return key ? node[key] : null;
+  };
+
+  // The potion panel reads its state (`{ log, busy, pick, … }`) from a store through a hook. Walk up
+  // from the history element through the components rendering it and take the first hook value
+  // shaped like that state.
+  function logFromNode(node) {
+    for (let fiber = fiberOf(node); fiber; fiber = fiber.return) {
+      for (let hook = fiber.memoizedState; hook && typeof hook === 'object'; hook = hook.next) {
+        const value = hook.memoizedState;
+        if (value && typeof value === 'object' && Array.isArray(value.log) && 'pick' in value) return value.log;
+      }
+    }
+    return null;
+  }
+
+  function apply(on) {
     for (const history of document.querySelectorAll('.pt-history')) {
-      retitle([...history.children].filter(node => node.classList.contains('pt-chip') && !node.classList.contains('pt-chip-more')), log, on);
+      const chips = [...history.children].filter(node => node.classList.contains('pt-chip') && !node.classList.contains('pt-chip-more'));
+      const log = on ? logFromNode(history) : null;
+      if (on && !log) continue;
+      retitle(chips, log, on);
     }
   }
 
-  globalThis.shopHelperPotionNumbers = { suffixFor, retitle };
+  globalThis.shopHelperPotionNumbers = { suffixFor, retitle, logFromNode };
   if (typeof document === 'undefined' || !document.documentElement || typeof MutationObserver === 'undefined') return;
 
   const root = document.documentElement;
   const enabled = () => root.getAttribute(ATTR) === '1';
-  let stop = null;
-  let starting = false;
+  let observer = null;
+  let frame = 0;
+  const run = () => { frame = 0; apply(true); };
+  const schedule = () => { if (!frame) frame = requestAnimationFrame(run); };
 
-  async function start() {
-    if (stop || starting) return;
-    starting = true;
-    let game;
-    try { game = await import('/item-cast.js'); } catch { game = null; }
-    starting = false;
-    if (!game || typeof game.modsNow !== 'function' || typeof game.onModsChange !== 'function' || !enabled() || stop) return;
-    let frame = 0;
-    const run = () => { frame = 0; apply(game.modsNow()?.log, true); };
-    const schedule = () => { if (!frame) frame = requestAnimationFrame(run); };
-    const off = game.onModsChange(schedule);
-    const observer = new MutationObserver(schedule);
+  function start() {
+    if (observer) return;
+    observer = new MutationObserver(schedule);
     observer.observe(document.body || root, { childList: true, subtree: true, attributes: true, attributeFilter: ['title'] });
-    stop = () => {
-      off();
-      observer.disconnect();
-      if (frame) cancelAnimationFrame(frame);
-      apply(game.modsNow()?.log, false);
-      stop = null;
-    };
     schedule();
   }
+  function stop() {
+    if (!observer) return;
+    observer.disconnect();
+    observer = null;
+    if (frame) cancelAnimationFrame(frame);
+    frame = 0;
+    apply(false);
+  }
 
-  const sync = () => { if (enabled()) void start(); else stop?.(); };
+  const sync = () => { if (enabled()) start(); else stop(); };
   new MutationObserver(sync).observe(root, { attributes: true, attributeFilter: [ATTR] });
   sync();
 })();

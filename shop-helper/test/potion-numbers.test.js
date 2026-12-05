@@ -5,7 +5,7 @@ import { normalizeUiPrefs } from '../ui-prefs.js';
 
 delete globalThis.document;
 await import('../potion-numbers-main.js');
-const { suffixFor, retitle } = globalThis.shopHelperPotionNumbers;
+const { suffixFor, retitle, logFromNode } = globalThis.shopHelperPotionNumbers;
 
 function chip(title) {
   const attributes = new Map([['title', title]]);
@@ -47,11 +47,27 @@ test('when the game rewrites a chip for another potion, the stale number does no
   assert.equal(chips[0].getAttribute('title'), 'B: no match');
 });
 
-test('with nothing on screen or no log there is nothing to do', () => {
+test('with nothing on screen or no log there is nothing to add, and turning it off needs no log', () => {
   retitle([], [entry(1, '1')], true);
   const chips = [chip('A · best 1 EP')];
   retitle(chips, undefined, true);
   assert.equal(chips[0].getAttribute('title'), 'A · best 1 EP');
+  retitle(chips, [entry(1, '7')], true);
+  assert.equal(chips[0].getAttribute('title'), 'A · best 1 EP · number 7');
+  retitle(chips, null, false);
+  assert.equal(chips[0].getAttribute('title'), 'A · best 1 EP', 'the game’s own text comes back even when the log can no longer be read');
+});
+
+test('the potion log is found from the page’s React state, whatever the game’s files are called', () => {
+  const log = [entry(5, '12')];
+  const state = { log, busy: null, pick: null };
+  // A component's hooks form a linked list; the potion store's value is one of them.
+  const hooks = { memoizedState: 3, next: { memoizedState: 'text', next: { memoizedState: state, next: null } } };
+  const host = { memoizedState: null, return: { memoizedState: { element: {} }, return: { memoizedState: hooks, return: null } } };
+  assert.equal(logFromNode({ __reactFiber$abc123: host }), log);
+  assert.equal(logFromNode({ __reactFiber$abc123: { memoizedState: null, return: null } }), null, 'no potion state above it');
+  assert.equal(logFromNode({ __reactFiber$abc123: { memoizedState: { memoizedState: { log: [] }, next: null }, return: null } }), null, 'a log without the potion state’s other fields is not it');
+  assert.equal(logFromNode({}), null, 'an element React has not rendered');
 });
 
 test('the setting is an opt-in preference and the scripts are wired into the game page', () => {

@@ -99,3 +99,14 @@ Run `npm test` from the `shop-helper` folder with Node.js to exercise purchase p
 ## License and attribution
 
 The original extension code is available under the [MIT License](LICENSE). The bundled item names and prices are a snapshot of the public RNGidle shop catalog; RNGidle and its game content belong to their respective owners. This project is not affiliated with RNGidle.
+
+## After a game update
+
+RNGidle's files have hashed names that change on every rebuild, so the extension finds them from the page at runtime instead of naming them. To check that it still fits the live game, from the repository root run:
+
+```
+npm install --no-save puppeteer-core
+node tools/check-game.mjs
+```
+
+It reads the public game page (no account, nothing bought) and reports PASS or FAIL for each lookup the extension makes, including whether `shop-helper/catalog.json` still matches the game's item prices. Auto-buy also checks those prices itself before every purchase and stops if they differ.

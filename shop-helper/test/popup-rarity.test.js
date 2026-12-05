@@ -23,5 +23,8 @@ test('every tier in the game palette has colours in popup.css', () => {
     'goldweaver', 'cosmic_horror', 'godslayer', 'devilish', 'error'];
   for (const tier of tiers) assert.ok(css.includes(`[data-rarity="${tier}"] { --rar-pill:`), `${tier} has no colours`);
   assert.ok(css.includes('[data-rarity^="numinous_ineffability"] { --rar-pill:'));
+  // The game's current tier ids: "unreal" replaced "unral", and the top numinous tiers have their own names.
+  for (const tier of ['unreal']) assert.ok(css.includes(`[data-rarity="${tier}"], `), `${tier} has no colours`);
+  for (const tier of ['numinous_paragon', 'numinous_demiurge', 'numinous_eternity']) assert.ok(css.includes(`[data-rarity^="${tier}"], `), `${tier} has no colours`);
   for (const tier of tiers.slice(0, 7)) assert.ok(css.includes(`html[data-theme="light"] [data-rarity="${tier}"]`), `${tier} has no light-theme colours`);
 });

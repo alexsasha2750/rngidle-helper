@@ -60,7 +60,7 @@
     "price": 5600000000
   },
   {
-    "id": "rarity_singularity",
+    "id": "rarity_voidborne",
     "name": "Voidborne Potion",
     "price": 35000000000
   },
@@ -130,7 +130,7 @@
     "price": 21000000
   },
   {
-    "id": "dss",
+    "id": "digit_splitter",
     "name": "Digit Splitter",
     "price": 14000000
   },
@@ -165,7 +165,7 @@
     "price": 100000000
   },
   {
-    "id": "minigame",
+    "id": "minigame_ticket",
     "name": "Minigame Ticket",
     "price": 35000000
   }

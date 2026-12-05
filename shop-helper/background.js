@@ -11,14 +11,22 @@ import { normalizeUiPrefs, wantsEvent } from './ui-prefs.js';
 import { bundleSignature, rulesOf, withBundleRule } from './bundle.js';
 import { createUpdateService } from './update-service.js';
 import { registerMenuCommands } from './menu-commands.js';
+import { checkCatalogInPage, checkNumberInPage } from './game-page.js';
+import { ensureItemIds } from './item-ids.js';
 
 const ALARM = 'check-shop';
-const storage = chrome.storage.local;
+const rawStorage = chrome.storage.local;
+// Saved item ids are moved to the game's current ids once, and nothing reads them before that.
+const idsReady = ensureItemIds(rawStorage).catch(() => {});
+const storage = {
+  get: async keys => { await idsReady; return rawStorage.get(keys); },
+  set: values => rawStorage.set(values),
+  remove: keys => rawStorage.remove(keys),
+};
 const notifier = createNotifier({ storage, chrome });
 let running;
 let blackWatch;
 const catalogPromise = fetch(chrome.runtime.getURL('catalog.json')).then(r => r.json());
-const versionPromise = fetch(chrome.runtime.getURL('catalog-version.json')).then(r => r.json());
 const blackCatalogPromise = fetch(chrome.runtime.getURL('black-catalog.json'))
   .then(r => r.ok ? r.json() : [])
   .then(data => Array.isArray(data) ? data : [])
@@ -49,6 +57,17 @@ async function getTab() {
 async function site(tab, message) {
   try { return await chrome.tabs.sendMessage(tab, message); }
   catch { return { ok: false, error: 'The game tab is unavailable.' }; }
+}
+// Asks the game page itself whether its item prices still match the ones this extension buys with.
+async function gameCatalog(tabId, expected) {
+  try {
+    const frames = await chrome.scripting.executeScript({
+      target: { tabId }, world: 'MAIN', func: checkCatalogInPage,
+      args: [expected.map(({ id, name, price }) => ({ id, name, price }))],
+    });
+    const reply = frames?.[0]?.result;
+    return reply?.ok && Array.isArray(reply.changed) ? reply : { ok: false };
+  } catch { return { ok: false }; }
 }
 async function loadShop(tabId, type) {
   const result = await site(tabId, { type });
@@ -286,9 +305,9 @@ async function runCheck(depth = 0, dry = { count: 0, spent: 0 }) {
     return status(state, message, { gameTabOpen: true, signedIn: true, ...(capBlocked ? { capReached: true } : {}) });
   }
 
-  const [expected, actual] = await Promise.all([versionPromise, site(tab.id, { type: 'SITE_CATALOG_HASH' })]);
-  if (!actual?.ok) return status('error', 'Could not verify current shop prices; no purchase was made.', { gameTabOpen: true, signedIn: true });
-  if (actual.data !== expected.sha256) return status('error', 'The game updated its shop catalogue. Update this extension before buying.', { gameTabOpen: true, signedIn: true });
+  const verified = await gameCatalog(tab.id, await catalogPromise);
+  if (!verified?.ok) return status('error', 'Could not verify current shop prices; no purchase was made.', { gameTabOpen: true, signedIn: true });
+  if (verified.changed.length) return status('error', 'The game updated its shop catalogue. Update this extension before buying.', { gameTabOpen: true, signedIn: true });
 
   if (dryRun) {
     // Nothing is sent, saved as pending, or counted: only the record of what would have happened.
@@ -504,26 +523,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       if (!tab) return { ok: false, error: 'Open an RNGidle tab and wait for the game to load.' };
       try {
         const frames = await chrome.scripting.executeScript({
-          target: { tabId: tab.id }, world: 'MAIN', args: [input],
-          func: async number => {
-            try {
-              const engine = await import('/engine.js');
-              const result = engine.composeRollResult(number);
-              // The game's own rarity for this roll; the checker still works without it.
-              let rarity = null;
-              try {
-                let tier = engine.getCardRarityTier?.(result?.totalScore, result?.number ?? number);
-                if (tier === 'transcendant') tier = 'transcendent';
-                if (typeof tier === 'string' && tier) {
-                  const label = engine.RARITY_PALETTE?.[tier]?.pill?.label;
-                  rarity = { tier, label: typeof label === 'string' ? label : '' };
-                }
-              } catch { rarity = null; }
-              return { ok: true, result, rarity };
-            } catch (error) {
-              return { ok: false, error: error?.message || 'The game could not analyze this number.' };
-            }
-          }
+          target: { tabId: tab.id }, world: 'MAIN', args: [input], func: checkNumberInPage,
         });
         const response = frames?.[0]?.result;
         if (!response?.ok) return { ok: false, error: String(response?.error || 'The game could not analyze this number.').slice(0, 300) };

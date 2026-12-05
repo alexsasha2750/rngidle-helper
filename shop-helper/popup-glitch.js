@@ -3,6 +3,7 @@
 // to the player and sends back what they pick or type; it never answers for them.
 import { normalizePrefs, offerState, planCost, REASONS, withinLimit } from './glitch-logic.js';
 import { cue } from './popup-prefs.js';
+import { ensureItemIds } from './item-ids.js';
 
 const storage = chrome.storage.local;
 const $ = id => document.getElementById(id);
@@ -521,7 +522,7 @@ async function init() {
   el.start.addEventListener('click', () => { void startRun(); });
 
   const [saved, names] = await Promise.allSettled([
-    storage.get('glitchPrefs'),
+    ensureItemIds(storage).catch(() => {}).then(() => storage.get('glitchPrefs')),
     fetch(chrome.runtime.getURL('glitch-catalog.json')).then(response => response.json()),
   ]);
   if (saved.status === 'fulfilled') state.prefs = normalizePrefs(saved.value.glitchPrefs);

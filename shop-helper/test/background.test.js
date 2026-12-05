@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import { checkCatalogInPage, checkNumberInPage } from '../game-page.js';
 
 test('background buys eligible selections safely and recovers a lost response', async () => {
   const catalog = JSON.parse(await fs.readFile(new URL('../catalog.json', import.meta.url)));
-  const version = JSON.parse(await fs.readFile(new URL('../catalog-version.json', import.meta.url)));
   const blackCatalog = [{ id: 'market_item', name: 'Market Item', price: 75 }];
   const a = catalog.find(item => item.id === 'luck_1');
   const b = catalog.find(item => item.id === 'luck_2');
@@ -36,11 +36,14 @@ test('background buys eligible selections safely and recovers a lost response', 
     } },
     scripting: { executeScript: async request => {
       assert.equal(request.world, 'MAIN');
+      if (request.func === checkCatalogInPage) {
+        assert.deepEqual(request.args, [catalog.map(({ id, name, price }) => ({ id, name, price }))], 'the extension’s own prices are what gets checked');
+        return [{ result: { ok: true, checked: request.args[0].length, changed: mismatch ? [catalog[0].id] : [] } }];
+      }
+      assert.equal(request.func, checkNumberInPage);
       assert.deepEqual(request.args, ['1+2i+3j+4k']);
-      // Runs the real in-page function, with the game's engine swapped for globalThis.fakeGameEngine.
-      const source = String(request.func);
-      assert.ok(source.includes("import('/engine.js')"));
-      const func = (0, eval)(`(${source.replace("import('/engine.js')", 'Promise.resolve(globalThis.fakeGameEngine)')})`);
+      // Runs the real in-page function against a fake game page (import() is swapped for a fake loader).
+      const func = (0, eval)(`(${String(request.func).replaceAll('import(', 'globalThis.fakeImport(')})`);
       return [{ result: await func(...request.args) }];
     } },
     tabs: {
@@ -54,7 +57,6 @@ test('background buys eligible selections safely and recovers a lost response', 
         }
         if (message.type === 'SITE_BLACK_MARKET') return { ok: true, data: clone(market) };
         if (message.type === 'SITE_INVENTORY') return { ok: true, data: { wallet: clone(shop.wallet) } };
-        if (message.type === 'SITE_CATALOG_HASH') return { ok: true, data: mismatch ? 'different' : version.sha256 };
         if (message.type === 'SITE_BUY') {
           const p = message.purchase;
           requests.push(clone(p));
@@ -95,7 +97,9 @@ test('background buys eligible selections safely and recovers a lost response', 
   };
   globalThis.fetch = async url => ({
     ok: true,
-    json: async () => url === 'catalog.json' ? catalog : url === 'catalog-version.json' ? version : blackCatalog
+    // The fake game page: its entry bundle names the number-analysis chunk, which has a random hash.
+    text: async () => 'lazy(()=>import("./analyse-number-Ab-_9xYz.js"))',
+    json: async () => url === 'catalog.json' ? catalog : blackCatalog
   });
   await import('../background.js');
   const check = () => new Promise((resolve, reject) => {
@@ -189,34 +193,54 @@ test('background buys eligible selections safely and recovers a lost response', 
   assert.equal(market.wallet.effective, walletBeforeBlackPurchase - 75);
   assert.equal(data.pendingPurchase, undefined);
   const rarityCalls = [];
-  const composeRollResult = number => ({ number, totalScore: 42, badges: [{ id: 'A', label: 'Example', emoji: '✦', score: 42, isScoring: true }] });
-  globalThis.fakeGameEngine = {
-    composeRollResult,
-    getCardRarityTier: (...args) => { rarityCalls.push(args); return 'cosmic_horror'; },
-    RARITY_PALETTE: { cosmic_horror: { pill: { label: 'COSMIC HORROR' } } },
+  const loaded = [];
+  // The fake game page: a script tag with a hashed name, an entry bundle whose exports are mangled
+  // and an analysis chunk. The rarity function is recognised by its source, not by its name.
+  globalThis.document = { scripts: [{ src: 'https://rngidle.fun/assets/index-imzQI-B1.js' }] };
+  const analyseNumber = number => ({ number, ep: 42, views: [{ id: 'A', label: 'Example', emoji: '✦', score: 42, isScoring: true, evidence: () => 'not cloneable' }] });
+  const decoy = (ep, badgeId) => (badgeId === 'TRASHEST' ? 'trashest' : 'common'); // "trash": takes a badge id, not a number
+  const entryWith = tier => ({
+    a: 1, b: () => 'unrelated', c: { some: 'object' }, d: decoy,
+    q: (ep, number) => { if (number === '404') return 'error'; if (number === '666') return 'devilish'; rarityCalls.push([ep, number]); return tier(); /* "trashest" "trash" */ },
+  });
+  let entry = entryWith(() => 'cosmic_horror');
+  globalThis.fakeImport = async url => {
+    loaded.push(String(url));
+    return String(url).includes('/analyse-number-') ? { analyseNumber } : entry;
   };
   const checkNumber = () => new Promise(resolve => events.message({ type: 'CHECK_NUMBER', number: ' 1+2i+3j+4k ' }, {}, resolve));
   const preview = await checkNumber();
   assert.equal(preview.ok, true);
   assert.equal(preview.result.number, '1+2i+3j+4k');
   assert.equal(preview.result.totalScore, 42);
+  assert.deepEqual(preview.result.badges, [{ id: 'A', label: 'Example', emoji: '✦', score: 42, isScoring: true, multiplier: null }], 'only plain badge data comes back');
   assert.deepEqual(preview.result.rarity, { tier: 'cosmic_horror', label: 'Cosmic Horror' }, 'the reply carries the game’s own rarity');
   assert.deepEqual(rarityCalls, [[42, '1+2i+3j+4k']], 'rarity is asked for with the roll’s score and number');
-  globalThis.fakeGameEngine = { composeRollResult, getCardRarityTier: () => 'transcendant' };
+  assert.deepEqual(loaded, ['https://rngidle.fun/assets/index-imzQI-B1.js', 'https://rngidle.fun/assets/analyse-number-Ab-_9xYz.js'], 'files are found from the page, whatever their hash');
+  entry = entryWith(() => 'transcendant');
   assert.deepEqual((await checkNumber()).result.rarity, { tier: 'transcendent', label: 'Transcendent' }, 'the old spelling is normalised and labelled from the tier');
-  globalThis.fakeGameEngine = { composeRollResult };
+  entry = { a: 1, b: () => 'unrelated', d: decoy };
   const withoutRarity = await checkNumber();
-  assert.equal(withoutRarity.ok, true, 'an engine without rarity still checks numbers');
-  assert.equal(withoutRarity.result.rarity, null);
+  assert.equal(withoutRarity.ok, true, 'a game without the number-card rarity function still checks numbers');
+  assert.equal(withoutRarity.result.rarity, null, 'a lookalike that takes a badge id is not mistaken for it');
   assert.equal(withoutRarity.result.totalScore, 42);
-  for (const getCardRarityTier of [() => { throw new Error('boom'); }, () => 'x" onclick="', () => undefined]) {
-    globalThis.fakeGameEngine = { composeRollResult, getCardRarityTier };
+  for (const tier of [() => { throw new Error('boom'); }, () => 'x" onclick="', () => undefined]) {
+    entry = entryWith(tier);
     const reply = await checkNumber();
     assert.equal(reply.ok, true);
     assert.equal(reply.result.rarity, null, 'a failing or odd rarity is dropped');
   }
-  globalThis.fakeGameEngine = { composeRollResult, getCardRarityTier: () => 'epic', RARITY_PALETTE: { epic: { pill: { label: 'E'.repeat(41) } } } };
-  assert.deepEqual((await checkNumber()).result.rarity, { tier: 'epic', label: 'Epic' }, 'an overlong label falls back to the tier name');
+  globalThis.document = { scripts: [] };
+  const loading = await checkNumber();
+  assert.equal(loading.ok, false);
+  assert.match(loading.error, /still loading/);
+  globalThis.document = { scripts: [{ src: 'https://rngidle.fun/assets/index-imzQI-B1.js' }] };
+  const notSeen = globalThis.fetch;
+  globalThis.fetch = async () => ({ ok: true, text: async () => 'nothing useful in here' });
+  const unsupported = await checkNumber();
+  assert.equal(unsupported.ok, false);
+  assert.match(unsupported.error, /Check for an extension update/);
+  globalThis.fetch = notSeen;
   const empty = await new Promise(resolve => events.message({ type: 'CHECK_NUMBER', number: '  ' }, {}, resolve));
   assert.equal(empty.ok, false);
   const tooLong = await new Promise(resolve => events.message({ type: 'CHECK_NUMBER', number: '1'.repeat(251) }, {}, resolve));

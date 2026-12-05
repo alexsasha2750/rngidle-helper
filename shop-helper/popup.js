@@ -1,6 +1,7 @@
 import { defaultBundle, fromLegacyRule, normalizeBundle } from "./bundle.js";
 import { createBundlePanel } from "./popup-bundle.js";
 import { normalizeRarity, rarityPill, rarityTitle, setRarity } from "./popup-rarity.js";
+import { ensureItemIds } from "./item-ids.js";
 
 const state = {
   catalog: [],
@@ -1145,13 +1146,14 @@ function bindEvents() {
 }
 
 function readStorage() {
-  return new Promise((resolve, reject) => {
+  // Saved item ids are moved to the game's current ids before the menu shows or re-saves them.
+  return ensureItemIds(chrome.storage.local).catch(() => {}).then(() => new Promise((resolve, reject) => {
     chrome.storage.local.get(null, (result) => {
       const error = chrome.runtime.lastError;
       if (error) reject(new Error(error.message));
       else resolve(result || {});
     });
-  });
+  }));
 }
 
 function loadCatalog() {
