@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { checkJarInPage, listBadgesInPage } from '../game-page.js';
-import { filterBadges } from '../popup-jar.js';
+import { filterBadges, badgeIdFor, labelFor, TYPES } from '../popup-jar.js';
 
 const DEFS = {
   A: { id: 'A', label: 'Alpha', emoji: '🅰️', ep: 10000 },
@@ -11,6 +11,8 @@ const DEFS = {
   DEC_1: { id: 'DEC_1', label: 'Decimal One', emoji: '🔟', ep: 700 },
   NEG_TOP: { id: 'NEG_TOP', label: 'Minus Top', emoji: '➖', ep: 1100 },
   IMAGINARY_X: { id: 'IMAGINARY_X', label: 'Imaginary X', emoji: '🧿', ep: 1300 },
+  NEG_DECIMAL_X: { id: 'NEG_DECIMAL_X', label: 'Negative Decimal X', emoji: '🔻', ep: 2000 },
+  HCOMPLEX_2_1_IMAGINARY_X: { id: 'HCOMPLEX_2_1_IMAGINARY_X', label: 'Quaternion i · Imaginary X', emoji: '🔷', ep: 900 },
 };
 const sum = ids => ids.reduce((t, id) => t + DEFS[id].ep, 0);
 
@@ -20,7 +22,7 @@ function page({ have = ['A', 'B'], ep = sum(have), extra = {}, unreadable = fals
     q1: 1, q2: () => 'x',
     z: unreadable ? {} : { resolveBadge: id => DEFS[id] ?? null, fixedBadgeIds: () => Object.keys(DEFS) },
     da: new Set(['NEGATIVE_PRIME', 'ABSOLUTE_ZERO']),
-    f: { isFractionalBadgeId: id => id.startsWith('DEC_'), isImaginaryBadgeId: id => id.startsWith('IMAGINARY_') },
+    f: { isFractionalBadgeId: id => /^(DEC|DECIMAL)_/.test(id), isImaginaryBadgeId: id => id.startsWith('IMAGINARY_') || id.startsWith('HCOMPLEX_') },
     r: (score, number) => { if (number === '404') return 'error'; if (number === '666') return 'devilish'; return score > 14000 ? 'rare' : 'common'; /* "trashest" "trash" */ },
     ...extra,
   };
@@ -67,7 +69,7 @@ test('it will not show an EP estimate it could not check against the game’s ow
 
 test('it fails clearly when the badge is unknown or the game page cannot be read', async () => {
   const unknown = await page().jar('12', 'NOPE');
-  assert.deepEqual([unknown.ok, unknown.error], [false, 'The game does not know that badge.']);
+  assert.deepEqual([unknown.ok, unknown.error], [false, 'The game has no badge like that. If it takes numbers, try other numbers.']);
   const broken = await page({ unreadable: true }).jar('12', 'A');
   assert.equal(broken.ok, false);
   assert.match(broken.error, /Check for an extension update/);
@@ -77,16 +79,96 @@ test('the badge list comes from the game’s own badge table', async () => {
   const reply = await page().list();
   assert.equal(reply.ok, true);
   assert.deepEqual(reply.badges.map(badge => badge.id), Object.keys(DEFS));
-  assert.deepEqual(reply.badges[0], { id: 'A', label: 'Alpha', emoji: '🅰️', ep: 10000, family: '' });
+  assert.deepEqual(reply.badges[0], { id: 'A', label: 'Alpha', emoji: '🅰️', ep: 10000, family: '', group: 'other' });
   assert.equal((await page({ unreadable: true }).list()).ok, false);
 });
 
-test('searching badges ignores case and accents and matches every word', () => {
-  const list = [{ id: 'PRIME', label: 'Prime Number' }, { id: 'DEC_PI', label: 'Pi Décimal' }, { id: 'SQUARE_ROOT', label: 'Square Root' }];
-  assert.deepEqual(filterBadges(list, 'prime').map(b => b.id), ['PRIME']);
-  assert.deepEqual(filterBadges(list, 'decimal').map(b => b.id), ['DEC_PI'], 'accents are ignored');
-  assert.deepEqual(filterBadges(list, 'SQUARE root').map(b => b.id), ['SQUARE_ROOT']);
-  assert.deepEqual(filterBadges(list, 'square number'), [], 'every word has to match');
-  assert.equal(filterBadges(list, '').length, 3);
-  assert.equal(filterBadges(list, '', 2).length, 2, 'the list is cut to a screenful');
+// A fake game that makes numbered badges the way the real one does: some only exist for some numbers.
+function generatorPage() {
+  const made = (id, label, flags = {}) => ({ id, label, emoji: '🔹', ep: 1000, ...flags });
+  const resolve = id => {
+    const fixed = { A: made('A', 'Alpha'), B: made('B', 'Beta') };
+    if (fixed[id]) return fixed[id];
+    if (id === 'DEC_A') return made(id, 'Decimal Alpha', { decimal: true });
+    if (id === 'DECIMAL_HALF') return made(id, 'Halfway There', { decimal: true });
+    let m;
+    if ((m = /^(NEG_)?DECIMAL_CROSS_BRIDGE_ASCENT_(\d+)_(\d+)$/.exec(id)) && +m[2] + +m[3] >= 3) return made(id, `${m[1] ? 'Negative ' : ''}Ascending Across the Point · ${m[2]}↔${m[3]}`, { decimal: !m[1] });
+    if ((m = /^(NEG_)?DECIMAL_CROSS_EXACT_ECHO_(\d+)_(\d+)$/.exec(id)) && m[2] === m[3]) return made(id, `${m[1] ? 'Negative ' : ''}Perfect Echo · ${m[2]}↔${m[3]}`, { decimal: !m[1] });
+    if ((m = /^DEC_AT_(\d+)_(A|B)$/.exec(id)) && +m[1] >= 3) return made(id, `Decimal ${fixed[m[2]].label} · ${m[1]} places`, { decimal: true });
+    if ((m = /^IMAGINARY_BASE_(\d+)_(A|B)$/.exec(id)) && +m[1] >= 1) return made(id, `Imaginary ${fixed[m[2]].label} · ${m[1]}`, { imaginary: true });
+    if ((m = /^CONSTANT_PHI_(\d+)$/.exec(id)) && +m[1] >= 2 && +m[1] <= 60) return made(id, `Golden Ratio · ${m[1]} places`, { decimal: true });
+    return null;
+  };
+  const entry = {
+    z: { resolveBadge: resolve, fixedBadgeIds: () => ['A', 'B'] },
+    f: { isFractionalBadgeId: id => /^(DEC|DECIMAL|CONSTANT)_/.test(id), isImaginaryBadgeId: id => id.startsWith('IMAGINARY_') || id.startsWith('HCOMPLEX_') },
+  };
+  globalThis.document = { scripts: [{ src: 'https://rngidle.fun/assets/index-Zz9_-Ab1.js' }] };
+  // The game's own file mentions its kinds and constants as plain words; that is where they are found.
+  globalThis.fetch = async () => ({ ok: true, text: async () => 'k=["BRIDGE_ASCENT","EXACT_ECHO","PHI","DECIMAL_HALF","OTHER_WORD"]' });
+  globalThis.fakeImport = async () => entry;
+  return (0, eval)(`(${String(listBadgesInPage).replaceAll('import(', 'globalThis.fakeImport(')})`)();
+}
+
+test('badges that take numbers are listed once, as a pattern, with the numbers that work', async () => {
+  const reply = await generatorPage();
+  assert.equal(reply.ok, true);
+  const byId = Object.fromEntries(reply.badges.map(badge => [badge.id, badge]));
+  const cross = byId['DECIMAL_CROSS_BRIDGE_ASCENT_{a}_{b}'];
+  assert.equal(cross.label, 'Ascending Across the Point · {a}↔{b}');
+  assert.deepEqual(cross.params.map(param => [param.key, param.value]), [['a', 2], ['b', 2]]);
+  assert.equal(cross.group, 'decimal');
+  assert.deepEqual(byId['DECIMAL_CROSS_EXACT_ECHO_{a}_{b}'].params.map(param => param.value), [2, 2], 'an echo only exists for equal lengths, so the starting numbers are equal');
+  const negative = byId['NEG_DECIMAL_CROSS_BRIDGE_ASCENT_{a}_{b}'];
+  assert.deepEqual([negative.label, negative.group], ['Negative Ascending Across the Point · {a}↔{b}', 'decimal'], 'the negative version of a decimal badge is a decimal badge');
+  const places = byId['DEC_AT_{n}_A'];
+  assert.deepEqual([places.label, places.params[0].min, places.params[0].value], ['Decimal Alpha · {n} places', 3, 5]);
+  assert.equal(byId['CONSTANT_PHI_{n}'].params[0].max, 60, 'the largest number the game accepts');
+  assert.deepEqual([byId['IMAGINARY_BASE_{n}_B'].group, byId['IMAGINARY_BASE_{n}_B'].label], ['imaginary', 'Imaginary Beta · {n}']);
+  assert.deepEqual([byId.DEC_A.group, byId.DECIMAL_HALF.group, byId.A.group], ['decimal', 'decimal', 'other'], 'named decimal badges found in the game’s file are included');
+  assert.equal(byId.OTHER_WORD, undefined, 'a word that is not a badge is not listed');
+  for (const badge of reply.badges.filter(item => item.params)) {
+    for (const param of badge.params) assert.ok(badge.id.includes(`{${param.key}}`) && badge.label.includes(`{${param.key}}`), `${badge.id} marks its numbers in both id and label`);
+  }
+});
+
+test('the chosen numbers and number type make the id the game knows', () => {
+  const cross = { id: 'DECIMAL_CROSS_BRIDGE_ASCENT_{a}_{b}', label: 'Ascending Across the Point · {a}↔{b}', group: 'decimal' };
+  assert.equal(badgeIdFor(cross, { a: 2, b: 7 }), 'DECIMAL_CROSS_BRIDGE_ASCENT_2_7');
+  assert.equal(labelFor(cross, { a: 2, b: 7 }), 'Ascending Across the Point · 2↔7');
+  const imaginary = { id: 'IMAGINARY_BASE_{n}_PRIME', label: 'Imaginary Prime Number · {n}', group: 'imaginary' };
+  assert.equal(badgeIdFor(imaginary, { n: 4 }), 'IMAGINARY_BASE_4_PRIME');
+  assert.equal(badgeIdFor(imaginary, { n: 4 }, 'quaternion', 1), 'HCOMPLEX_2_1_IMAGINARY_BASE_4_PRIME');
+  assert.equal(badgeIdFor(imaginary, { n: 4 }, 'octonion', 6), 'HCOMPLEX_3_6_IMAGINARY_BASE_4_PRIME');
+  assert.equal(badgeIdFor(cross, { a: 2, b: 7 }, 'quaternion', 1), 'DECIMAL_CROSS_BRIDGE_ASCENT_2_7', 'only imaginary badges have a number type');
+  assert.deepEqual(Object.keys(TYPES), ['complex', 'quaternion', 'octonion', 'sedenion']);
+});
+
+test('a negative decimal badge needs a number that is both, and a quaternion badge needs a quaternion', async () => {
+  assert.equal((await page().jar('12', 'NEG_DECIMAL_X')).reason, 'needsDecimal');
+  assert.equal((await page().jar('-12', 'NEG_DECIMAL_X')).reason, 'needsDecimal');
+  assert.equal((await page().jar('1.5', 'NEG_DECIMAL_X')).reason, 'needsNegative');
+  assert.equal((await page().jar('-1.5', 'NEG_DECIMAL_X')).reason, '');
+  assert.equal((await page().jar('3+4i', 'HCOMPLEX_2_1_IMAGINARY_X')).reason, 'needsHyper');
+  assert.equal((await page().jar('1+2i+3j+4k', 'HCOMPLEX_2_1_IMAGINARY_X')).reason, '');
+  const none = await page().jar('12', 'DECIMAL_CROSS_NOPE_2_2');
+  assert.match(none.error, /try other numbers/);
+});
+
+test('searching badges ignores case and accents, matches every word and can be narrowed to one kind', () => {
+  const list = [
+    { id: 'PRIME', label: 'Prime Number', group: 'other' }, { id: 'DEC_PI', label: 'Pi Décimal', group: 'decimal' },
+    { id: 'SQUARE_ROOT', label: 'Square Root', group: 'other' }, { id: 'DECIMAL_CROSS_BRIDGE_ASCENT_{a}_{b}', label: 'Ascending Across the Point · {a}↔{b}', group: 'decimal', params: [] },
+  ];
+  const ids = (...args) => filterBadges(list, ...args).shown.map(badge => badge.id);
+  assert.deepEqual(ids('prime'), ['PRIME']);
+  assert.deepEqual(ids('decimal'), ['DEC_PI', 'DECIMAL_CROSS_BRIDGE_ASCENT_{a}_{b}'], 'accents are ignored, and the id counts too');
+  assert.deepEqual(ids('SQUARE root'), ['SQUARE_ROOT']);
+  assert.deepEqual(ids('square number'), [], 'every word has to match');
+  assert.deepEqual(ids('across the point'), ['DECIMAL_CROSS_BRIDGE_ASCENT_{a}_{b}'], 'the {a} and {b} marks do not get in the way');
+  assert.deepEqual(ids('', 40, 'decimal'), ['DEC_PI', 'DECIMAL_CROSS_BRIDGE_ASCENT_{a}_{b}']);
+  assert.deepEqual(ids('', 40, 'other'), ['PRIME', 'SQUARE_ROOT']);
+  assert.equal(filterBadges(list, '').total, 4);
+  const cut = filterBadges(list, '', 2);
+  assert.deepEqual([cut.shown.length, cut.total], [2, 4], 'the list is cut to a screenful and says how many there are');
 });

@@ -482,9 +482,32 @@
                 <label class="field-label" for="jar-number" data-i18n="checker.jarNumberLabel">Number you roll</label>
                 <input id="jar-number" type="text" maxlength="250" autocomplete="off" spellcheck="false" data-i18n-attr="placeholder:checker.jarNumberPlaceholder" placeholder="Try 12, -12.5, 3+4i …">
                 <label class="field-label" for="jar-search" data-i18n="checker.jarBadgeLabel">Badge on the jar</label>
-                <input id="jar-search" type="search" autocomplete="off" spellcheck="false" data-i18n-attr="placeholder:checker.jarSearchPlaceholder" placeholder="Search badges…" aria-controls="jar-list">
+                <div class="jar-find">
+                  <input id="jar-search" type="search" autocomplete="off" spellcheck="false" data-i18n-attr="placeholder:checker.jarSearchPlaceholder" placeholder="Search badges…" aria-controls="jar-list">
+                  <select id="jar-group" data-i18n-attr="aria-label:checker.jarGroupLabel" aria-label="Kind of badge">
+                    <option value="all" data-i18n="checker.jarGroupAll">All badges</option>
+                    <option value="decimal" data-i18n="checker.jarGroupDecimal">Decimal</option>
+                    <option value="imaginary" data-i18n="checker.jarGroupImaginary">Imaginary</option>
+                    <option value="other" data-i18n="checker.jarGroupOther">Other</option>
+                  </select>
+                </div>
                 <p class="meta" id="jar-picked" role="status" aria-live="polite" data-i18n="checker.jarNonePicked">No badge picked yet.</p>
+                <div class="jar-params" id="jar-params" hidden></div>
+                <div class="jar-params" id="jar-imag" hidden>
+                  <label class="field-label"><span data-i18n="checker.jarTypeLabel">Number type</span>
+                    <select id="jar-type">
+                      <option value="complex" data-i18n="checker.jarTypeComplex">Complex (a+bi)</option>
+                      <option value="quaternion" data-i18n="checker.jarTypeQuaternion">Quaternion</option>
+                      <option value="octonion" data-i18n="checker.jarTypeOctonion">Octonion</option>
+                      <option value="sedenion" data-i18n="checker.jarTypeSedenion">Sedenion</option>
+                    </select>
+                  </label>
+                  <label class="field-label" id="jar-part-field" hidden><span data-i18n="checker.jarPartLabel">Part (0 = the whole number)</span>
+                    <input id="jar-part" type="number" min="0" max="3" step="1" inputmode="numeric" value="0">
+                  </label>
+                </div>
                 <ul class="jar-list" id="jar-list" aria-label="Badges"></ul>
+                <p class="fine-print" id="jar-count" aria-live="polite"></p>
                 <p class="fine-print" id="jar-list-empty" hidden data-i18n="checker.jarNoMatch">No badge matches that.</p>
                 <button class="btn btn-primary" id="jar-button" type="submit"><span class="btn-label" data-i18n="checker.jarCheck">Check the jar</span></button>
               </form>

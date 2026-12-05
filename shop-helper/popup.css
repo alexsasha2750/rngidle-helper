@@ -888,3 +888,9 @@ html[data-calm="true"] .glitch-state { animation: none !important; }
 .jar-block { display: grid; gap: 4px; align-content: start; padding: 10px; border-radius: 12px; border: 1px solid var(--line); background: rgba(var(--ink), 0.04); }
 .jar-ep { font: 800 19px/1.2 var(--mono); overflow-wrap: anywhere; }
 .jar-gain { font: 600 12px var(--mono); color: var(--muted); }
+.jar-find { display: flex; gap: 8px; }
+.jar-find input { flex: 1; min-width: 0; }
+.jar-find select { flex: none; max-width: 40%; height: 40px; }
+.jar-params { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
+.jar-params[hidden] { display: none; }
+.jar-params select, .jar-params input { height: 38px; font: 500 14px var(--mono); min-width: 0; }

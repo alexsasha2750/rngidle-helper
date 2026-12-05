@@ -555,7 +555,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       const number = typeof message.number === 'string' ? message.number.trim() : '';
       const badge = typeof message.badge === 'string' ? message.badge : '';
       if (!listing && (!number || number.length > 250)) return { ok: false, error: 'Enter a number of up to 250 characters.' };
-      if (!listing && !/^[A-Za-z0-9_]{1,80}$/.test(badge)) return { ok: false, error: 'Pick a badge first.' };
+      if (!listing && !/^[A-Za-z0-9_]{1,120}$/.test(badge)) return { ok: false, error: 'Pick a badge first.' };
       try {
         const frames = await chrome.scripting.executeScript(listing
           ? { target: { tabId: tab.id }, world: 'MAIN', func: listBadgesInPage }
@@ -563,9 +563,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         const reply = frames?.[0]?.result;
         if (!reply?.ok) return { ok: false, error: String(reply?.error || 'The game could not answer.').slice(0, 300) };
         if (listing) {
-          const badges = (Array.isArray(reply.badges) ? reply.badges : []).slice(0, 2000)
-            .filter(item => item && typeof item.id === 'string' && typeof item.label === 'string')
-            .map(item => ({ id: item.id.slice(0, 80), label: item.label.slice(0, 80), emoji: String(item.emoji ?? '').slice(0, 8), ep: Number(item.ep) || 0, family: String(item.family ?? '').slice(0, 80) }));
+          const whole = value => Number.isInteger(value) && value >= 0 && value <= 999;
+          const badges = (Array.isArray(reply.badges) ? reply.badges : []).slice(0, 5000)
+            .filter(item => item && typeof item.id === 'string' && /^[A-Za-z0-9_{}]{1,140}$/.test(item.id) && typeof item.label === 'string')
+            .map(item => {
+              const params = (Array.isArray(item.params) ? item.params : []).slice(0, 2)
+                .filter(param => ['a', 'b', 'n'].includes(param?.key) && whole(param.min) && whole(param.max) && whole(param.value))
+                .map(param => ({ key: param.key, min: param.min, max: param.max, value: param.value }));
+              return {
+                id: item.id, label: item.label.slice(0, 120), emoji: String(item.emoji ?? '').slice(0, 8), ep: Number(item.ep) || 0,
+                family: String(item.family ?? '').slice(0, 80), group: ['decimal', 'imaginary'].includes(item.group) ? item.group : 'other',
+                ...(params.length ? { params } : {}),
+              };
+            });
           return { ok: true, badges };
         }
         if (typeof reply.number !== 'string' || !Number.isFinite(reply.ep) || typeof reply.badge?.label !== 'string') return { ok: false, error: 'The game returned an unexpected result.' };
@@ -574,10 +584,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           ok: true,
           result: {
             number: reply.number, ep: reply.ep, rarity: checkedRarity({ tier: reply.rarity }),
-            reason: ['already', 'needsDecimal', 'needsNegative', 'needsImaginary'].includes(reply.reason) ? reply.reason : '',
+            reason: ['already', 'needsDecimal', 'needsNegative', 'needsImaginary', 'needsHyper'].includes(reply.reason) ? reply.reason : '',
             after,
             badge: {
-              id: String(reply.badge.id).slice(0, 80), label: String(reply.badge.label).slice(0, 80), emoji: String(reply.badge.emoji ?? '').slice(0, 8),
+              id: String(reply.badge.id).slice(0, 140), label: String(reply.badge.label).slice(0, 120), emoji: String(reply.badge.emoji ?? '').slice(0, 8),
               ep: Number(reply.badge.ep) || 0, family: String(reply.badge.family ?? '').slice(0, 80),
             },
           },
