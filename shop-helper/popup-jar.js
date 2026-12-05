@@ -103,8 +103,14 @@ function pickBadge(next) {
   renderList();
 }
 
+// The result sits below the badge list, which can be taller than the window: bring it into view.
+function reveal() {
+  el.result.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+}
+
 function message(className, text) {
   el.result.replaceChildren(make('p', className, text));
+  reveal();
 }
 
 async function loadBadges() {
@@ -136,7 +142,7 @@ export function render(result) {
   const holds = !result.reason;
   const verdict = make('p', holds ? 'jar-verdict is-good' : 'jar-verdict is-bad',
     holds ? t('checker.jarCan', { number: result.number }) : t(`checker.jar${result.reason[0].toUpperCase()}${result.reason.slice(1)}`, { number: result.number }));
-  out.append(make('p', 'jar-badge', `${result.badge.emoji} ${result.badge.label}`.trim()), verdict);
+  out.append(make('p', 'jar-for', t('checker.jarFor', { number: result.number })), make('p', 'jar-badge', `${result.badge.emoji} ${result.badge.label}`.trim()), verdict);
   const blocks = make('div', 'jar-blocks');
   blocks.append(block(t('checker.jarNow'), result.ep, result.rarity));
   if (holds && result.after) {
@@ -146,6 +152,7 @@ export function render(result) {
   out.append(blocks);
   if (holds && !result.after) out.append(make('p', 'fine-print', t('checker.jarNoEstimate')));
   el.result.replaceChildren(out);
+  reveal();
 }
 
 // The numbers the player typed, or an error saying what range is allowed.

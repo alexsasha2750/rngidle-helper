@@ -17,6 +17,7 @@
   "jarBadgesLoading": "Loading the game’s badges…",
   "jarBadgesFailed": "Could not load the badges: {error}",
   "jarNow": "Without the jar",
+  "jarFor": "Number: {number}",
   "jarAfter": "With the jar",
   "jarEpValue": "{ep} EP",
   "jarGain": "{gain} EP more",
