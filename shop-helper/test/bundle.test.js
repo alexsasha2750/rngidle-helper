@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  bundleAllowed, bundleRule, bundleSignature, defaultBundle, discountOf, fromLegacyRule, normalizeBundle, rulesOf, withBundleRule,
+  blockedBy, bundleAllowed, bundleRule, bundleSignature, defaultBundle, discountOf, fromLegacyRule, normalizeBundle, rulesOf, withBundleRule,
 } from '../bundle.js';
 import { bundleRunLength, choosePurchase } from '../logic.js';
 
@@ -100,4 +100,23 @@ test('the signature notices a change in what would be bought', () => {
   assert.notEqual(bundleSignature(a), bundleSignature(settings({ maxPrice: 101, contains: ['a', 'b'] })));
   assert.notEqual(bundleSignature(a), bundleSignature(settings({ maxPrice: 100, contains: ['a', 'b'], reserve: 1 })));
   assert.equal(bundleSignature({ rules: [] }), 'legacy');
+});
+
+test('a finished or doubtful bundle stays blocked until it is restarted under a new key', () => {
+  const finished = { b1: { status: 'complete', lastSlot: '1:0', totalBought: 1, message: 'Bought 1 bundle' } };
+  const doubtful = { b1: { status: 'uncertain', lastSlot: '1:0', message: 'A previous request may have succeeded.' } };
+  assert.equal(pick(settings({ mode: 'once', quantity: 1 }), finished), null, 'a completed “buy once” run buys nothing more');
+  assert.equal(pick(settings({}), doubtful), null, 'a doubtful purchase holds buying');
+  assert.equal(pick(settings({ uid: 'b2' }), finished).kind, 'bundle', 'a new key is a fresh start, like removing and re-adding an item');
+  assert.equal(pick(settings({ uid: 'b2' }), doubtful).kind, 'bundle');
+  const perShop = { b1: { status: 'error', lastSlot: '6:0', message: 'declined' } };
+  assert.equal(pick(settings({}), perShop).kind, 'bundle', 'a decline only skips that one shop, so the next shop buys again');
+});
+
+test('the menu can tell a blocked bundle from a healthy one', () => {
+  assert.equal(blockedBy({ status: 'complete' }), 'done');
+  assert.equal(blockedBy({ status: 'uncertain' }), 'unsure');
+  for (const status of ['purchased', 'error', undefined]) assert.equal(blockedBy({ status }), null);
+  assert.equal(blockedBy(undefined), null);
+  assert.equal(blockedBy(null), null);
 });

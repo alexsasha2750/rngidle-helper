@@ -2,7 +2,7 @@
 // filters (price, discount, reserve, contents), and a live look at Glim's current bundle with a
 // verdict on whether the settings would buy it. popup.js owns the draft and the Save button;
 // this module edits the draft through the callbacks it is given.
-import { bundleAllowed, discountOf, MAX_QUANTITY } from './bundle.js';
+import { blockedBy, bundleAllowed, discountOf, MAX_QUANTITY } from './bundle.js';
 import { formatCompactEP, parseEP } from './ep-format.js';
 import { make, send } from './popup-format.js';
 
@@ -24,9 +24,13 @@ export function readEP(text) {
 }
 
 // What the settings would do with the bundle on offer: a short code the panel turns into a sentence.
-export function verdictFor(settings, shop, wallet) {
+// `progress` is the saved progress of the bundle rule: a finished or doubtful run blocks buying
+// whatever the offer looks like, so that is reported first.
+export function verdictFor(settings, shop, wallet, progress = null) {
   const offer = shop?.bundle;
   if (!offer) return null;
+  const blocked = settings.enabled ? blockedBy(progress) : null;
+  if (blocked) return blocked;
   if (!shop.open || shop.eaten) return 'closed';
   if (offer.left !== null && offer.left < 1) return 'sold';
   const allowed = bundleAllowed(settings, offer);
@@ -39,7 +43,7 @@ export function createBundlePanel(api) {
   const $ = id => document.getElementById(id);
   const el = {
     panel: $('subpanel-bundle'),
-    enabled: $('bundle-enabled'), progress: $('bundle-progress'),
+    enabled: $('bundle-enabled'), progress: $('bundle-progress'), rearm: $('bundle-rearm'),
     modeRadios: [...document.querySelectorAll('input[name="bundle-mode"]')], modeHelp: $('bundle-mode-help'),
     quantity: $('bundle-quantity'), quantityLabel: $('bundle-quantity-label'), quantityError: $('bundle-quantity-error'),
     maxOn: $('bundle-max-price-on'), max: $('bundle-max-price'), maxError: $('bundle-max-price-error'),
@@ -144,16 +148,20 @@ export function createBundlePanel(api) {
       el.nowVerdict.textContent = t('bundle.nowSignIn');
       return;
     }
-    const code = verdictFor(settings, shop, market.wallet);
+    const code = verdictFor(settings, shop, market.wallet, api.getProgress(settings.uid || 'bundle:main'));
     el.nowVerdict.dataset.tone = code === 'would' ? 'good' : code === 'off' ? 'idle' : 'bad';
     el.nowVerdict.textContent = t(`bundle.verdict${code[0].toUpperCase()}${code.slice(1)}`);
   }
 
   function renderProgress() {
     const uid = bundle().uid || 'bundle:main';
-    const message = api.getProgress(uid)?.message;
+    const progress = api.getProgress(uid);
+    const message = progress?.message;
     el.progress.hidden = !(typeof message === 'string' && message);
     if (!el.progress.hidden) el.progress.textContent = t('bundle.progress', { message });
+    // The one way out of a finished or doubtful run (the same restart item rules have).
+    el.rearm.hidden = !(bundle().enabled && blockedBy(progress));
+    el.rearm.disabled = !api.canEdit();
   }
 
   function render() {
@@ -177,6 +185,7 @@ export function createBundlePanel(api) {
   }
 
   el.enabled.addEventListener('change', () => edit({ enabled: el.enabled.checked }));
+  el.rearm.addEventListener('click', () => { api.rearm(); render(); });
   for (const radio of el.modeRadios) radio.addEventListener('change', () => { if (radio.checked) edit({ mode: radio.value }); });
 
   el.quantity.addEventListener('input', () => {

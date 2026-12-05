@@ -76,6 +76,15 @@ export function bundleRule(bundle) {
   return { uid: settings.uid || BUNDLE_UID, id: 'bundle', quantity: settings.quantity, mode: settings.mode };
 }
 
+// Saved progress that stops the planner for good: a finished "buy once" run ('done'), or a
+// purchase that may or may not have gone through ('unsure'). Nothing else clears either one, so the
+// menu has to say so and offer a restart. Anything else (including per-shop errors) heals itself.
+export function blockedBy(progress) {
+  if (progress?.status === 'complete') return 'done';
+  if (progress?.status === 'uncertain') return 'unsure';
+  return null;
+}
+
 // New-format settings (`settings.bundle` is an object) own the bundle completely and any old
 // 'bundle' rule is ignored; old settings without it keep working through the rule they had.
 export function rulesOf(settings) {
