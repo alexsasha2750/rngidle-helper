@@ -561,7 +561,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           : ['best', {
             number, radius: Number(message.radius), owned: message.owned === true,
             group: ['all', 'decimal', 'imaginary', 'other'].includes(message.group) ? message.group : 'all',
-            leaveOut: { constants: message.leaveOut?.constants === true, arrows: message.leaveOut?.arrows === true, rare: message.leaveOut?.rare === true },
+            leaveOut: { constants: message.leaveOut?.constants === true, arrows: message.leaveOut?.arrows === true, rare: message.leaveOut?.rare === true, across: message.leaveOut?.across === true },
           }];
       try {
         const frames = await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: 'MAIN', func: jarInPage, args: request });

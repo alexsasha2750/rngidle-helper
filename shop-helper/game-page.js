@@ -491,10 +491,12 @@ export async function jarInPage(op, input = {}) {
       const radius = Math.min(3, Math.max(1, Math.floor(Number(input.radius)) || 2));
       const group = ['decimal', 'imaginary', 'other'].includes(input.group) ? input.group : 'all';
       const leave = input.leaveOut && typeof input.leaveOut === 'object' ? input.leaveOut : {};
-      // Badges hardly anyone has: the constants, the ones that take two numbers (_↔_), NaN and nothingness.
+      // Badges hardly anyone has: the constants, the ones that take two numbers (_↔_), NaN and nothingness,
+      // and the "across the point" family.
       const rare = badge => (leave.constants === true && /^(NEG_)?(CONSTANT_|DECIMAL_PI_)/.test(badge.id))
         || (leave.arrows === true && badge.label.includes('↔'))
-        || (leave.rare === true && ['NOT_A_NUMBER', 'NOTHINGNESS', 'OG_NOTHINGNESS'].includes(badge.id));
+        || (leave.rare === true && ['NOT_A_NUMBER', 'NOTHINGNESS', 'OG_NOTHINGNESS'].includes(badge.id))
+        || (leave.across === true && (/^(NEG_)?DECIMAL_(CROSS|ACROSS)_/.test(badge.id) || /(across|through) the point|(rising|falling) point/i.test(badge.label)));
       let owned = null;
       if (input.owned === true) {
         owned = await ownedBadges();

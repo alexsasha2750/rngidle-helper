@@ -184,6 +184,7 @@ const MORE = {
   NEG_TOP: DEFS.NEG_TOP,
   DEC_POWER_OF_THREE: { id: 'DEC_POWER_OF_THREE', label: 'Decimal Power of Three', emoji: '🔺', ep: 1e7 },
   POWER_OF_THREE: { id: 'POWER_OF_THREE', label: 'Power of Three', emoji: '🔺', ep: 1e7 },
+  'DECIMAL_ACROSS_7.14129': { id: 'DECIMAL_ACROSS_7.14129', label: 'Devil Across the Point', emoji: '😈', ep: 5e9 },
   RIGHT: { id: 'RIGHT', label: 'Right Side', emoji: '➡️', ep: 1e3 },
   ONE_DIGIT: { id: 'ONE_DIGIT', label: 'Single Digit', emoji: '1️⃣', ep: 1e8 },
   DEC_PALINDROME: { id: 'DEC_PALINDROME', label: 'Decimal Palindrome', emoji: '🪞', ep: 1e7 },
@@ -200,6 +201,7 @@ const WORLD = {
   '5.678': { ep: 3e9, badges: ['A', 'ONE_DIGIT'] },
   '275391.22': { ep: 4e9, badges: ['A', 'DEC_PALINDROME'] },
   '275391.2': { ep: 2e3, badges: ['A', 'DEC_PALINDROME'] },
+  '7.14129': { ep: 3e9, badges: ['A', 'DECIMAL_ACROSS_7.14129'] },
   '7.14259': { ep: 4e9, badges: ['A', 'DEC_POWER_OF_THREE'] },
   '7.14959': { ep: 9e9, badges: ['A', 'DEC_POWER_OF_THREE'] },
   '9.14159': { ep: 5e9, badges: ['A', 'POWER_OF_THREE'] },
@@ -261,9 +263,11 @@ test('the best jars are the numbers jars would make, best first, with every badg
 test('constants, two-number badges, and NaN and Nothingness can be left out of the best jars', async () => {
   const ids = result => result.rows.flatMap(row => row.badges.map(badge => badge.id));
   const everything = ids(await world().best({ number: '7.14159', radius: 2 }));
-  for (const id of ['NOT_A_NUMBER', 'NOTHINGNESS', 'CONSTANT_TAU', 'TWO_WAY']) assert.ok(everything.includes(id), id + ' is ranked by default');
-  const none = ids(await world().best({ number: '7.14159', radius: 2, leaveOut: { constants: true, arrows: true, rare: true } }));
-  for (const id of ['NOT_A_NUMBER', 'NOTHINGNESS', 'CONSTANT_TAU', 'TWO_WAY']) assert.equal(none.includes(id), false, id + ' is left out');
+  for (const id of ['NOT_A_NUMBER', 'NOTHINGNESS', 'CONSTANT_TAU', 'TWO_WAY', 'DECIMAL_ACROSS_7.14129']) assert.ok(everything.includes(id), id + ' is ranked by default');
+  const none = ids(await world().best({ number: '7.14159', radius: 2, leaveOut: { constants: true, arrows: true, rare: true, across: true } }));
+  for (const id of ['NOT_A_NUMBER', 'NOTHINGNESS', 'CONSTANT_TAU', 'TWO_WAY', 'DECIMAL_ACROSS_7.14129']) assert.equal(none.includes(id), false, id + ' is left out');
+  const noAcross = ids(await world().best({ number: '7.14159', radius: 2, leaveOut: { across: true } }));
+  assert.deepEqual(['DECIMAL_ACROSS_7.14129', 'TWO_WAY', 'NOT_A_NUMBER'].map(id => noAcross.includes(id)), [false, true, true], 'the across-the-point option leaves out only that family');
   const some = ids(await world().best({ number: '7.14159', radius: 2, leaveOut: { rare: true } }));
   assert.deepEqual(['NOT_A_NUMBER', 'NOTHINGNESS', 'CONSTANT_TAU', 'TWO_WAY'].map(id => some.includes(id)), [false, false, true, true], 'each option leaves out only its own badges');
 });

@@ -600,28 +600,32 @@
                           <option value="other" data-i18n="checker.jarGroupOther">Other</option>
                         </select>
                       </label>
-                      <label class="field-label"><span data-i18n="checker.bestRadius">Changes allowed</span>
+                      <label class="field-label"><span data-i18n="checker.bestRadius">How hard to search</span>
                         <select id="best-radius">
-                          <option value="1" data-i18n="checker.bestRadius1">1 change (fast)</option>
-                          <option value="2" selected data-i18n="checker.bestRadius2">Up to 2 changes</option>
-                          <option value="3" data-i18n="checker.bestRadius3">Up to 3 changes (slow)</option>
+                          <option value="1" data-i18n="checker.bestRadius1">Quick (fast)</option>
+                          <option value="2" selected data-i18n="checker.bestRadius2">Normal</option>
+                          <option value="3" data-i18n="checker.bestRadius3">Deep (slow)</option>
                         </select>
                       </label>
                     </div>
-                    <p class="fine-print" data-i18n="checker.bestRadiusHelp">A jar changes your number as little as it can: adding, removing or changing a digit is one change. This is how many of those the finder may try, on top of cutting digits off. Powers and magnitudes become the nearest number that has the badge. Bigger rewrites, like all of pi’s digits, are not predicted.</p>
+                    <p class="fine-print" data-i18n="checker.bestRadiusHelp">A jar uses as few changes as it can, and the game has no limit on them. This only sets how far the finder looks: Quick tries one change (adding, removing or changing a digit), Normal up to two, Deep up to three. Cutting many digits off is always tried. Deeper is slower.</p>
                     <fieldset class="best-leave" id="best-leave">
                       <legend data-i18n="checker.bestLeaveTitle">Leave out rare badges</legend>
                       <label class="filter-option" for="best-leave-constants">
-                        <input id="best-leave-constants" type="checkbox">
+                        <input id="best-leave-constants" type="checkbox" checked>
                         <span><strong data-i18n="checker.bestLeaveConstants">Constants</strong><small data-i18n="checker.bestLeaveConstantsHelp">Pi, e, tau, the golden ratio and the like.</small></span>
                       </label>
                       <label class="filter-option" for="best-leave-arrows">
-                        <input id="best-leave-arrows" type="checkbox">
+                        <input id="best-leave-arrows" type="checkbox" checked>
                         <span><strong data-i18n="checker.bestLeaveArrows">Two-number badges (_↔_)</strong><small data-i18n="checker.bestLeaveArrowsHelp">The ones that read “5↔5”.</small></span>
                       </label>
                       <label class="filter-option" for="best-leave-rare">
-                        <input id="best-leave-rare" type="checkbox">
+                        <input id="best-leave-rare" type="checkbox" checked>
                         <span><strong data-i18n="checker.bestLeaveRare">NaN and Nothingness</strong><small data-i18n="checker.bestLeaveRareHelp">Not a Number, Nothingness and OG Empty Set.</small></span>
+                      </label>
+                      <label class="filter-option" for="best-leave-across">
+                        <input id="best-leave-across" type="checkbox" checked>
+                        <span><strong data-i18n="checker.bestLeaveAcross">Across the point</strong><small data-i18n="checker.bestLeaveAcrossHelp">Every “Across the Point”, “Through the Point” and Rising/Falling Point jar, including exact ones like 66.6.</small></span>
                       </label>
                     </fieldset>
                     <label class="filter-option" for="best-owned">
