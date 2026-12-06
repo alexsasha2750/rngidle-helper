@@ -321,6 +321,7 @@ function describedWorld() {
     BIG_BROTHER: { id: 'BIG_BROTHER', label: 'Big Brother', emoji: '👁️', ep: 1e9, description: 'Contains "1984".' },
     HYDROGEN: { id: 'HYDROGEN', label: 'Hydrogen (1)', emoji: '💧', ep: 1e6, description: 'Contains exactly one "1".' },
     EON: { id: 'EON', label: 'Eon', emoji: '⏳', ep: 1e7, description: 'Ends in five zeros.' },
+    'DEC_AT_8_HYDROGEN': { id: 'DEC_AT_8_HYDROGEN', label: 'Decimal Hydrogen · 8 places', emoji: '💧', ep: 1e6, description: 'Fractional digits: Contains exactly one "1".' },
     EXACT_NICE: { id: 'EXACT_NICE', label: 'Exact Nice', emoji: '😏', ep: 1e8, description: 'Exactly "69".' },
   };
   const analyse = number => {
@@ -346,8 +347,14 @@ test('badges that ask for text are built from their descriptions, however many d
 
 test('Hydrogen-style badges keep exactly one of the digit, any number of digits', async () => {
   const many = await describedWorld().jar('111111.5', 'HYDROGEN');
-  assert.deepEqual([many.after.number, many.after.edits], ['1.5', 5], 'the extra ones are removed');
+  assert.match(many.after.number, /^1[02-9]{5}\.5$/, 'the five extra ones become other digits and the number keeps its six digits');
+  assert.equal(many.after.edits, 5);
   const none = await describedWorld().jar('7.14159', 'HYDROGEN');
   assert.equal(none.after.edits, 1, 'a number with no 1 in its whole part gets one');
   assert.equal((await describedWorld().jar('573951.678', 'HYDROGEN')).reason, 'already', 'it already has exactly one, so the jar cannot give it again');
+});
+
+test('an element jar keeps the number of digits, so a badge for a different number of decimals cannot be given', async () => {
+  const wrong = await describedWorld().jar('7.14159', 'DEC_AT_8_HYDROGEN');
+  assert.deepEqual([wrong.reason, wrong.after], ['keepsLength', null]);
 });

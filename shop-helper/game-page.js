@@ -253,6 +253,11 @@ export async function jarInPage(op, input = {}) {
       if (isNegativeBadge(badge) && !s.kind.negative) return 'needsNegative';
       if (isImaginaryBadge(badge) && !s.kind.imaginary) return 'needsImaginary';
       if (badge.id.startsWith('HCOMPLEX_') && !s.kind.hyper) return 'needsHyper';
+      if (isElement(badge.id)) {
+        const places = /\.(\d+)/.exec(s.shown)?.[1].length ?? 0;
+        const exact = /^(?:NEG_)?DEC_AT_(\d+)_/.exec(badge.id);
+        if (exact ? Number(exact[1]) !== places : /^(?:NEG_)?DEC_/.test(badge.id) && places > 2) return 'keepsLength';
+      }
       return '';
     };
 
@@ -293,6 +298,10 @@ export async function jarInPage(op, input = {}) {
       return byId;
     })();
 
+    const baseId = id => id.replace(/^(NEG_)?(DEC_AT_\d+_|DEC_)/, '');
+    // The element jars ("Contains exactly one 1" and the like) keep the number of digits: they swap digits in place.
+    const isElement = id => (rules_.get(baseId(id))?.one.size ?? 0) > 0;
+    const shapeOf = text => { const m = /^[-−+]?(\d+)(?:\.(\d+))?$/.exec(text); return m ? `${m[1].length}.${(m[2] ?? '').length}` : ''; };
     // Every action on the number costs 1: removing a digit, adding one, or changing one. The jar picks the
     // rewrite with the fewest actions, and mostly by removing; among equals this prefers changes further
     // to the right, then the number nearest the original. Powers and magnitudes are different: the jar makes
@@ -320,6 +329,7 @@ export async function jarInPage(op, input = {}) {
       const plain = /^([-−+]?)(\d+)(?:\.(\d+))?$/.exec(s.shown.replace(/\s+/g, ''));
       const asValue = text => Number(text.replace('−', '-'));
       const startValue = plain ? asValue(s.shown) : 0;
+      const startShape = shapeOf(s.shown);
       const evaluate = candidate => {
         try {
           const analysis = analyseNumber(candidate);
@@ -335,6 +345,7 @@ export async function jarInPage(op, input = {}) {
         const dist = plain ? Math.abs(asValue(candidate) - startValue) : 0;
         for (const id of result.badges) {
           if (s.have.has(id) || (wanted && !wanted.has(id))) continue;
+          if (plain && isElement(id) && shapeOf(candidate) !== startShape) continue;
           const entry = { number: result.number, ep: result.ep, edits, soft, rank, dist };
           if (better(entry, found.get(id))) found.set(id, entry);
         }
@@ -434,8 +445,10 @@ export async function jarInPage(op, input = {}) {
             if (digits.filter(ch => ch === digit).length < 2) continue;
             let seenOne = false;
             out.add(digits.filter(ch => ch !== digit || (!seenOne && (seenOne = true))).join(''));
-            seenOne = false;
-            out.add(digits.map(ch => (ch !== digit || (!seenOne && (seenOne = true)) ? ch : String((Number(digit) + 1) % 10))).join(''));
+            for (const step of [1, 9]) {
+              seenOne = false;
+              out.add(digits.map(ch => (ch !== digit || (!seenOne && (seenOne = true)) ? ch : String((Number(digit) + step) % 10))).join(''));
+            }
           }
           for (const allowed of [[0, 1, 2, 3, 4], [5, 6, 7, 8, 9], [0, 1], [1, 2, 3, 4, 5, 6, 7, 8, 9], [0, 3, 6, 9]]) {
             const near = digit => allowed.reduce((best, a) => (Math.abs(a - digit) < Math.abs(best - digit) ? a : best), allowed[0]);

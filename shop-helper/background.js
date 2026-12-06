@@ -605,7 +605,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           ok: true,
           result: {
             number: reply.number, ep: reply.ep, rarity: checkedRarity({ tier: reply.rarity }),
-            reason: ['already', 'needsDecimal', 'needsNegative', 'needsImaginary', 'needsHyper'].includes(reply.reason) ? reply.reason : '',
+            reason: ['already', 'needsDecimal', 'needsNegative', 'needsImaginary', 'needsHyper', 'keepsLength'].includes(reply.reason) ? reply.reason : '',
             complete: reply.complete !== false,
             after: outcome(reply.after),
             badge: summary(reply.badge),
