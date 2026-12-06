@@ -182,6 +182,8 @@ const MORE = {
   CONSTANT_TAU: { id: 'CONSTANT_TAU', label: 'Tau', emoji: '🥧', ep: 7e9 },
   TWO_WAY: { id: 'TWO_WAY', label: 'Odd ↔ Pair', emoji: '↔️', ep: 6e9 },
   NEG_TOP: DEFS.NEG_TOP,
+  ONE_DIGIT: { id: 'ONE_DIGIT', label: 'Single Digit', emoji: '1️⃣', ep: 1e8 },
+  DEC_PALINDROME: { id: 'DEC_PALINDROME', label: 'Decimal Palindrome', emoji: '🪞', ep: 1e7 },
 };
 const WORLD = {
   '7.14159': { ep: 1e3, badges: ['A'] },
@@ -192,6 +194,9 @@ const WORLD = {
   '7.14150': { ep: 8e9, badges: ['A', 'NOT_A_NUMBER'] },
   '7.14100': { ep: 6e9, badges: ['A', 'NOTHINGNESS'] },
   '7.00000': { ep: 4e9, badges: ['A', 'DECIMAL_WHOLE'] },
+  '5.678': { ep: 3e9, badges: ['A', 'ONE_DIGIT'] },
+  '275391.22': { ep: 4e9, badges: ['A', 'DEC_PALINDROME'] },
+  '275391.2': { ep: 2e3, badges: ['A', 'DEC_PALINDROME'] },
   '-12': { ep: 1e3, badges: ['B'] },
   '-13': { ep: 5e6, badges: ['B', 'NEG_TOP'] },
 };
@@ -275,4 +280,11 @@ test('only jars I have ranks the numbers the player’s own jars would make', as
   const out = await ask({ error: 'Sign in to use the shop.' }, 401);
   assert.deepEqual([out.ok, /Sign in/.test(out.error)], [false, true]);
   assert.deepEqual((await ask({ jars: [] })).rows, [], 'no jars, nothing to rank');
+});
+
+test('a jar can cut the whole part or the decimals as well as swap digits', async () => {
+  const single = await world().jar('573951.678', 'ONE_DIGIT');
+  assert.deepEqual(single.after, { ep: 3e9, rarity: 'rare', number: '5.678', edits: 1 }, 'Single Digit keeps the first digit of the whole part');
+  const palindrome = await world().jar('275391.2481032', 'DEC_PALINDROME');
+  assert.deepEqual([palindrome.after.number, palindrome.after.ep, palindrome.after.edits], ['275391.22', 4e9, 2], 'decimals are cut to two, then made a palindrome');
 });

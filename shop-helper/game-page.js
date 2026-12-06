@@ -261,7 +261,7 @@ export async function jarInPage(op, input = {}) {
     // so this finds the numbers that differ in the fewest digits (signs and the point stay put) and
     // lets the game's own scoring say which badges each one has. Rewrites too big to find that way
     // (constants, exact numbers) come back as unknown instead of as a guess.
-    const BUDGET_MS = 7000;
+    const BUDGET_MS = 10000;
     const pause = () => new Promise(resolve => setTimeout(resolve, 0));
     const search = async (s, radius, wanted) => {
       const started = Date.now();
@@ -285,21 +285,37 @@ export async function jarInPage(op, input = {}) {
         const zeroed = s.shown.replace(/(\d)\.(\d+)/g, (_, whole, digits) => `${whole}.${'0'.repeat(digits.length)}`);
         if (zeroed !== s.shown) consider(zeroed, [...s.shown].filter((ch, i) => ch !== zeroed[i]).length);
       }
-      const spots = [...s.shown].flatMap((ch, i) => (/\d/.test(ch) ? [i] : []));
+      // Cost is the number of changes: each swapped digit, and each cut (the whole part cut to its first
+      // digits; the decimals cut to two, the usual, or to one or three at a double cost). Jars cut numbers this way: "single digit"
+      // turns 573951.678 into 5.678, and decimal jars keep at most two decimals.
       const seen = new Set([s.shown]);
-      let frontier = [s.shown];
+      const buckets = [[s.shown]];
+      const add = (candidate, cost) => {
+        if (seen.has(candidate) || /^[-−+]?0\d/.test(candidate)) return;
+        seen.add(candidate);
+        (buckets[cost] ??= []).push(candidate);
+        consider(candidate, cost);
+      };
+      const plain = /^([-−+]?)(\d+)(?:\.(\d+))?$/.exec(s.shown.replace(/\s+/g, ''));
+      if (plain) {
+        const [, sign, whole, decimals = ''] = plain;
+        const wholes = [{ text: whole, cost: 0 }];
+        for (let keep = 1; keep < whole.length; keep++) wholes.push({ text: whole.slice(0, keep), cost: 1 });
+        const decs = [{ text: decimals, cost: 0 }];
+        for (let keep = 1; keep < Math.min(4, decimals.length); keep++) decs.push({ text: decimals.slice(0, keep), cost: keep === 2 ? 1 : 2 });
+        for (const w of wholes) for (const d of decs) {
+          const cost = w.cost + d.cost;
+          if (cost > 0 && cost <= radius) add(sign + w.text + (d.text ? '.' + d.text : ''), cost);
+        }
+      }
       let calls = 0;
-      outer: for (let edits = 1; edits <= radius; edits++) {
-        const next = [];
-        for (const base of frontier) {
-          for (const spot of spots) {
+      outer: for (let cost = 0; cost < radius; cost++) {
+        for (const base of buckets[cost] ?? []) {
+          for (let spot = 0; spot < base.length; spot++) {
+            if (!/\d/.test(base[spot])) continue;
             for (let digit = 0; digit <= 9; digit++) {
               if (String(digit) === base[spot]) continue;
-              const candidate = base.slice(0, spot) + digit + base.slice(spot + 1);
-              if (seen.has(candidate) || /^[-−+]?0\d/.test(candidate)) continue;
-              seen.add(candidate);
-              next.push(candidate);
-              consider(candidate, edits);
+              add(base.slice(0, spot) + digit + base.slice(spot + 1), cost + 1);
               if (++calls % 200 === 0) {
                 await pause();
                 if (Date.now() - started > BUDGET_MS) { complete = false; break outer; }
@@ -307,8 +323,7 @@ export async function jarInPage(op, input = {}) {
             }
           }
         }
-        frontier = next;
-        if (wanted && [...wanted].every(id => found.has(id))) break;
+        if (wanted && [...wanted].every(id => (found.get(id)?.edits ?? Infinity) <= cost + 1)) break;
       }
       return { found, complete };
     };
