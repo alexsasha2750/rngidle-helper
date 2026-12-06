@@ -207,6 +207,9 @@ const WORLD = {
   '9.14159': { ep: 5e9, badges: ['A', 'POWER_OF_THREE'] },
   '2.14159': { ep: 9e3, badges: ['A', 'RIGHT'] },
   '7.14158': { ep: 2e3, badges: ['A', 'RIGHT'] },
+  '3.14159+2i': { ep: 5e9, badges: ['A', 'THREE', 'FIB'] },
+  '3.14159+2i+5j+0k': { ep: 5e9, badges: ['A', 'THREE', 'FIB'] },
+  '7.14159+7i': { ep: 2e9, badges: ['A', 'IMAGINARY_X'] },
   '-12': { ep: 1e3, badges: ['B'] },
   '-13': { ep: 5e6, badges: ['B', 'NEG_TOP'] },
 };
@@ -399,4 +402,19 @@ test('decimal badges with a set number of places can be left out of the best jar
 test('a description that names an exact number without quotes is understood', async () => {
   const omega = await describedWorld().jar('573951678123', 'GOOGOLOGY_OMEGA');
   assert.equal(omega.after.number, '1234567890');
+});
+
+test('a complex or quaternion number is rewritten in its first number and keeps its imaginary part', async () => {
+  const complex = await world().jar('7.14159+2i', 'THREE');
+  assert.deepEqual([complex.after.number, complex.after.edits], ['3.14159+2i', 1], 'the Three jar changes 7 to 3 and leaves +2i alone');
+  const quaternion = await world().jar('7.14159+2i+5j+0k', 'THREE');
+  assert.deepEqual([quaternion.after.number, quaternion.after.edits], ['3.14159+2i+5j+0k', 1]);
+  const best = await world().best({ number: '7.14159+2i', radius: 2, leaveOut: { constants: true, arrows: true, rare: true, across: true } });
+  assert.equal(best.rows[0].number, '3.14159+2i');
+  assert.ok(best.rows.every(row => row.number.endsWith('+2i')), 'no result touches the imaginary part');
+});
+
+test('a badge about the imaginary digits is looked for in the imaginary coefficient', async () => {
+  const imaginary = await world().jar('7.14159+2i', 'IMAGINARY_X');
+  assert.deepEqual([imaginary.after?.number, imaginary.after?.edits], ['7.14159+7i', 1]);
 });

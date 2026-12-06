@@ -322,17 +322,39 @@ export async function jarInPage(op, input = {}) {
       for (const key of a.soft === 0 ? ['edits', 'soft', 'rank', 'dist'] : ['edits', 'soft', 'dist', 'rank']) if (a[key] !== b[key]) return a[key] < b[key];
       return a.ep > b.ep;
     };
-    const search = async (s, radius, wanted) => {
+    // The number a jar rewrites. For a complex, quaternion or higher number the game scores the first number
+    // (before the imaginary part) like a number of its own, so that is what is rewritten and the imaginary part
+    // stays as it is. part 1, 2, 3 picks the i, j or k coefficient instead (for the badges about those digits).
+    const splitTarget = (shown, part) => {
+      const text = shown.replace(/\s+/g, '');
+      const m = /^([-−+]?\d+(?:\.\d+)?)?((?:[+\-−]?\d+(?:\.\d+)?[ijk])+)$/.exec(text);
+      if (!m) return { base: text, prefix: '', suffix: '' };
+      const real = m[1] ?? '';
+      const tail = m[2];
+      if (part >= 1 && part <= 3) {
+        const letter = 'ijk'[part - 1];
+        for (const term of tail.matchAll(/([+\-−]?)(\d+(?:\.\d+)?)([ijk])/g)) {
+          if (term[3] !== letter) continue;
+          const start = real.length + term.index + term[1].length;
+          return { base: term[2], prefix: text.slice(0, start), suffix: text.slice(start + term[2].length) };
+        }
+      }
+      return real ? { base: real, prefix: '', suffix: tail } : { base: '0', prefix: '', suffix: /^[+\-−]/.test(tail) ? tail : '+' + tail };
+    };
+    const search = async (s, radius, wanted, part = 0) => {
       const started = Date.now();
       const found = new Map();
       let complete = true;
+      const target = splitTarget(s.shown, part);
+      const base = target.base;
+      const compose = piece => target.prefix + piece + target.suffix;
       const budget = wanted ? 3500 : BUDGET_MS;
       // A power or magnitude is found by the nearest-number walk below, so the digit search is skipped for it.
       const onlyNearest = !!wanted && [...wanted].every(id => isNearest(id));
-      const plain = /^([-−+]?)(\d+)(?:\.(\d+))?$/.exec(s.shown.replace(/\s+/g, ''));
+      const plain = /^([-−+]?)(\d+)(?:\.(\d+))?$/.exec(base);
       const asValue = text => Number(text.replace('−', '-'));
-      const startValue = plain ? asValue(s.shown) : 0;
-      const startShape = shapeOf(s.shown);
+      const startValue = plain ? asValue(base) : 0;
+      const startShape = shapeOf(base);
       const startLengths = plain ? [plain[2].length, (plain[3] ?? '').length] : [0, 0];
       const keepsShape = (kind, text) => {
         const m = /^[-−+]?(\d+)(?:\.(\d+))?$/.exec(text);
@@ -342,12 +364,12 @@ export async function jarInPage(op, input = {}) {
       };
       const evaluate = candidate => {
         try {
-          const analysis = analyseNumber(candidate);
+          const analysis = analyseNumber(compose(candidate));
           const ep = Number(analysis?.ep);
-          return Array.isArray(analysis?.badges) && Number.isFinite(ep) ? { number: String(analysis.number ?? candidate), ep, badges: analysis.badges.map(String) } : null;
+          return Array.isArray(analysis?.badges) && Number.isFinite(ep) ? { number: String(analysis.number ?? compose(candidate)), ep, badges: analysis.badges.map(String) } : null;
         } catch { return null; }
       };
-      const commonStart = text => { let at = 0; while (at < text.length && text[at] === s.shown[at]) at++; return at; };
+      const commonStart = text => { let at = 0; while (at < text.length && text[at] === base[at]) at++; return at; };
       const consider = (candidate, edits, soft) => {
         const result = evaluate(candidate);
         if (!result) return;
@@ -365,13 +387,13 @@ export async function jarInPage(op, input = {}) {
         }
       };
       // Whole in Disguise: every fractional digit becomes zero, however many there are.
-      if (plain && s.kind.decimal) {
-        const zeroed = s.shown.replace(/(\d)\.(\d+)/g, (_, whole, digits) => `${whole}.${'0'.repeat(digits.length)}`);
-        const changed = [...s.shown].filter((ch, i) => ch !== zeroed[i]).length;
+      if (plain && /\.\d/.test(base)) {
+        const zeroed = base.replace(/(\d)\.(\d+)/g, (_, whole, digits) => `${whole}.${'0'.repeat(digits.length)}`);
+        const changed = [...base].filter((ch, i) => ch !== zeroed[i]).length;
         if (changed) consider(zeroed, changed, changed);
       }
-      const seen = new Set([s.shown]);
-      const buckets = [[{ text: s.shown, soft: 0 }]];
+      const seen = new Set([base]);
+      const buckets = [[{ text: base, soft: 0 }]];
       const valid = text => (plain ? /^[-−+]?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(text) : !/^[-−+]?0\d/.test(text));
       const add = (text, cost, soft) => {
         if (seen.has(text) || !valid(text)) return;
@@ -501,12 +523,12 @@ export async function jarInPage(op, input = {}) {
           out.delete('');
           return [...out];
         };
-        const seenBuilt = new Set([s.shown]);
+        const seenBuilt = new Set([base]);
         const build = text => {
           if (seenBuilt.has(text) || !valid(text)) return;
           seenBuilt.add(text);
-          const cost = levenshtein(s.shown, text);
-          const soft = Math.max(0, cost - Math.max(0, s.shown.length - text.length));
+          const cost = levenshtein(base, text);
+          const soft = Math.max(0, cost - Math.max(0, base.length - text.length));
           consider(text, cost, soft);
         };
         for (const text of variantsOf(whole)) build(sign + text + (decimals ? '.' + decimals : ''));
@@ -549,7 +571,7 @@ export async function jarInPage(op, input = {}) {
         const [, sign, whole, decimals = ''] = plain;
         const scanStarted = Date.now();
         const nearest = new Map();
-        const differs = text => [...text].reduce((count, ch, i) => count + (ch === s.shown[i] ? 0 : 1), 0) + Math.abs(text.length - s.shown.length);
+        const differs = text => [...text].reduce((count, ch, i) => count + (ch === base[i] ? 0 : 1), 0) + Math.abs(text.length - base.length);
         const wholeValue = Number(whole);
         const decimalValue = decimals.length && decimals.length <= 15 ? Number(decimals) : null;
         const visit = (text, forDecimal, gap) => {
@@ -626,7 +648,17 @@ export async function jarInPage(op, input = {}) {
       const reason = judge(s, badge);
       const answer = { ok: true, number: s.shown, ep: s.ep, rarity: tierOf(s.ep, s.shown), reason, badge: summary(badge) };
       if (reason) return { ...answer, estimated: false, complete: true, after: null };
-      const { found, complete } = await search(s, 2, new Set([badge.id]));
+      let { found, complete } = await search(s, 2, new Set([badge.id]));
+      if (!found.get(badge.id) && isImaginaryBadge(badge)) {
+        // A badge about the imaginary digits cannot come from the first number: try the matching coefficient.
+        const given = /^(?:NEG_)?HCOMPLEX_\d+_(\d+)_/.exec(badge.id);
+        const part = given ? Number(given[1]) : 1;
+        if (part >= 1 && part <= 3) {
+          const more = await search(s, 2, new Set([badge.id]), part);
+          for (const [id, entry] of more.found) if (better(entry, found.get(id))) found.set(id, entry);
+          complete = complete && more.complete;
+        }
+      }
       const hit = found.get(badge.id);
       return { ...answer, estimated: !!hit, complete, after: hit ? { ep: hit.ep, rarity: tierOf(hit.ep, hit.number), number: hit.number, edits: hit.edits } : null };
     }
