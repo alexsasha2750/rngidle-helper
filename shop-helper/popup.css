@@ -944,3 +944,7 @@ html[data-calm="true"] .glitch-state { animation: none !important; }
 .best-leave:disabled, .jar-params:has(:disabled) { opacity: 0.5; }
 .best-count { flex: none; font: 600 12px/22px var(--mono); color: var(--muted); }
 .best-becomes { padding-left: 32px; font: 600 12px var(--mono); color: var(--muted); overflow-wrap: anywhere; }
+
+.best-number { font: 700 17px var(--mono); overflow-wrap: anywhere; min-width: 0; }
+.best-badges { padding-left: 32px; font-size: 12px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
+.jar-changes { margin: 0; font: 600 13px var(--mono); overflow-wrap: anywhere; }

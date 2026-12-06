@@ -34,20 +34,6 @@ function page({ have = ['A', 'B'], ep = sum(have), extra = {}, unreadable = fals
   return { jar: (number, badge, negative = false) => run(jarInPage)('check', { number, badge, negative }), list: () => run(jarInPage)('list'), best: input => run(jarInPage)('best', input) };
 }
 
-test('the jar adds its badge to the number’s own badges and scores them the way the game does', async () => {
-  const { jar } = page();
-  const better = await jar('12', 'C');
-  assert.equal(better.ok, true);
-  assert.deepEqual([better.reason, better.ep, better.estimated], ['', 13000, true]);
-  assert.deepEqual(better.after, { ep: 15000, rarity: 'rare' }, 'only the best badge of a family counts, so Gamma replaces Beta');
-  assert.equal(better.rarity, 'common');
-  assert.equal(better.badge.label, 'Gamma');
-  const lesser = await page().jar('12', 'B2');
-  assert.equal(lesser.after.ep, 13000, 'a weaker badge of a family that already counts changes nothing');
-  const fresh = await page({ have: ['B'] }).jar('12', 'A');
-  assert.equal(fresh.after.ep, 13000);
-});
-
 test('it says why a number cannot take the badge, and shows no estimate then', async () => {
   const already = await page().jar('12', 'A');
   assert.deepEqual([already.reason, already.after], ['already', null]);
@@ -57,14 +43,6 @@ test('it says why a number cannot take the badge, and shows no estimate then', a
   assert.equal((await page().jar('-12', 'NEG_TOP')).reason, '');
   assert.equal((await page().jar('12', 'IMAGINARY_X')).reason, 'needsImaginary');
   assert.equal((await page().jar('1+2i', 'IMAGINARY_X')).reason, '');
-});
-
-test('it will not show an EP estimate it could not check against the game’s own total', async () => {
-  const off = await page({ ep: 999 }).jar('12', 'C');
-  assert.equal(off.ok, true);
-  assert.deepEqual([off.estimated, off.after, off.ep], [false, null, 999]);
-  const withPenalty = page({ have: ['A', 'B'] });
-  assert.equal((await withPenalty.jar('12', 'C')).estimated, true);
 });
 
 test('it fails clearly when the badge is unknown or the game page cannot be read', async () => {
@@ -173,87 +151,10 @@ test('searching badges ignores case and accents, matches every word and can be n
   assert.deepEqual([cut.shown.length, cut.total], [2, 4], 'the list is cut to a screenful and says how many there are');
 });
 
-const withNegatives = extra => page({ extra: { z: { resolveBadge: id => DEFS[id] ?? null, fixedBadgeIds: () => Object.keys(DEFS), negativeVersionOf: badge => (badge.id === 'A' ? { id: 'NEG_TOP' } : null) } }, ...extra });
-
-test('the negative version of a badge is checked in its place, and only goes to a negative number', async () => {
-  const { jar } = withNegatives();
-  const taken = await jar('-12', 'A', true);
-  assert.deepEqual([taken.reason, taken.badge.id, taken.badge.label], ['', 'NEG_TOP', 'Minus Top']);
-  assert.equal(taken.after.ep, 14100);
-  assert.equal((await jar('12', 'A', true)).reason, 'needsNegative');
-  const none = await jar('-12', 'B', true);
-  assert.equal(none.ok, false, 'a badge without a negative version cannot be checked as one');
-  const listed = (await withNegatives().list()).badges.find(badge => badge.id === 'A');
-  assert.equal(listed.negative, true);
-});
-
-test('the best jar finder ranks the badges the number can take by the EP they add', async () => {
-  const plain = await page().best({ number: '12', cap: 6 });
-  assert.equal(plain.ok, true);
-  assert.deepEqual(plain.rows.map(row => [row.id, row.gain]), [['C', 2000]], 'a number with no decimal, minus or imaginary part only takes the plain badges that add EP');
-  const rich = await page().best({ number: '-1.5+2i', cap: 6 });
-  assert.ok(rich.rows.every((row, index) => index === 0 || rich.rows[index - 1].gain >= row.gain));
-  assert.equal(rich.rows.at(-1).id, 'DEC_1');
-  const off = await page({ ep: 999 }).best({ number: '12', cap: 6 });
-  assert.equal(off.ok, false, 'no ranking when the game’s scoring cannot be repeated for the number');
-  const negatives = await withNegatives().best({ number: '-12', cap: 6, negatives: true });
-  assert.ok(negatives.rows.some(row => row.negative && row.id === 'NEG_TOP'));
-});
-
-const MORE = {
-  DECIMAL_WHOLE: { id: 'DECIMAL_WHOLE', label: 'Whole in Disguise', emoji: '🎭', ep: 1200 },
-  NOT_A_NUMBER: { id: 'NOT_A_NUMBER', label: 'Not a Number', emoji: '🚫', ep: 9e9 },
-  NOTHINGNESS: { id: 'NOTHINGNESS', label: 'Nothingness', emoji: '⚫', ep: 8e9 },
-  CONSTANT_TAU: { id: 'CONSTANT_TAU', label: 'Tau', emoji: '🥧', ep: 7e9 },
-  TWO_WAY: { id: 'TWO_WAY', label: 'Odd ↔ Pair', emoji: '↔️', ep: 6e9 },
-};
-const withMore = (options = {}) => page({
-  ...options,
-  extra: { z: { resolveBadge: id => DEFS[id] ?? MORE[id] ?? null, fixedBadgeIds: () => [...Object.keys(DEFS), ...Object.keys(MORE)], negativeVersionOf: () => null } },
-});
-
-test('Whole in Disguise scores the number with every decimal turned into 0', async () => {
-  // The game scores 12.000 (with its zeros) far higher than 12.345.
-  const analyse = number => (String(number) === '12.000' ? { number, ep: 5e10, badges: ['A'], trashestPenalty: 0 } : { number, ep: 13000, badges: ['A', 'B'], trashestPenalty: 0 });
-  const checked = await withMore({ analyse }).jar('12.345', 'DECIMAL_WHOLE');
-  assert.deepEqual([checked.reason, checked.after.ep, checked.becomes], ['', 5e10, '12.000']);
-  assert.equal((await withMore({ analyse }).jar('12', 'DECIMAL_WHOLE')).reason, 'needsDecimal');
-  const best = await withMore({ analyse }).best({ number: '12.345', cap: 6 });
-  assert.equal(best.rows[0].id, 'DECIMAL_WHOLE', 'it tops the list when the zeros are worth more than anything else');
-  assert.equal(best.rows[0].becomes, '12.000');
-  const lower = await withMore({ analyse: number => ({ number, ep: 13000, badges: ['A', 'B'], trashestPenalty: 0 }) }).best({ number: '12.345', cap: 6 });
-  assert.equal(lower.rows.some(row => row.id === 'DECIMAL_WHOLE'), false, 'not listed when zeroing the decimals would lose EP');
-  const unrepeatable = await withMore({ analyse: number => (String(number) === '12.000' ? { number, ep: 5e10, badges: ['A'], trashestPenalty: 0 } : { number, ep: 999, badges: ['A', 'B'], trashestPenalty: 0 }) }).best({ number: '12.345', cap: 6 });
-  assert.deepEqual([unrepeatable.ok, unrepeatable.exact, unrepeatable.rows.map(row => row.id)], [true, false, ['DECIMAL_WHOLE']], 'only Whole in Disguise can be ranked when the rest cannot be repeated');
-});
-
-test('constants, two-number badges, and NaN and Nothingness can be left out of the best jars', async () => {
-  const ids = result => result.rows.map(row => row.id);
-  const everything = ids(await withMore().best({ number: '12', cap: 6 }));
-  for (const id of ['NOT_A_NUMBER', 'NOTHINGNESS', 'CONSTANT_TAU', 'TWO_WAY']) assert.ok(everything.includes(id), id + ' is ranked by default');
-  const none = ids(await withMore().best({ number: '12', cap: 6, leaveOut: { constants: true, arrows: true, rare: true } }));
-  for (const id of ['NOT_A_NUMBER', 'NOTHINGNESS', 'CONSTANT_TAU', 'TWO_WAY']) assert.equal(none.includes(id), false, id + ' is left out');
-  const some = ids(await withMore().best({ number: '12', cap: 6, leaveOut: { rare: true } }));
-  assert.deepEqual(['NOT_A_NUMBER', 'NOTHINGNESS', 'CONSTANT_TAU', 'TWO_WAY'].map(id => some.includes(id)), [false, false, true, true], 'each option leaves out only its own badges');
-});
-
 function jars(body, status = 200) {
   const text = globalThis.fetch;
   globalThis.fetch = async url => (String(url).includes('/api/items/jars') ? { ok: status >= 200 && status < 300, status, json: async () => body } : text(url));
 }
-
-test('only jars I have ranks the badges on the player’s own jars', async () => {
-  // page() installs its own fetch, so the fake jar list goes in after it.
-  const ask = (response, status, options = { have: ['B'] }) => { const game = page(options); jars(response, status); return game.best({ number: '12', owned: true }); };
-  const reply = await ask({ jars: [{ id: 'j1', badge: 'C', rarity: 'common' }, { id: 'j2', badge: { id: 'C' } }, { id: 'j3', badge: 'A' }, { id: 'j4', badge: null }] });
-  assert.equal(reply.ok, true);
-  assert.deepEqual(reply.rows.map(row => [row.id, row.count, row.gain, row.concrete]), [['A', 1, 10000, true], ['C', 2, 2000, true]], 'best first, with how many jars hold each badge');
-  assert.equal(reply.jars, 4);
-  assert.deepEqual((await ask([{ badge: 'A' }])).rows.map(row => row.id), ['A'], 'a plain list works too');
-  const out = await ask({ error: 'Sign in to use the shop.' }, 401);
-  assert.deepEqual([out.ok, /Sign in/.test(out.error)], [false, true]);
-  assert.deepEqual((await ask({ jars: [] })).rows, [], 'no jars, nothing to rank');
-});
 
 test('a jar the player owns is found again in the badge list', () => {
   const list = [
@@ -267,4 +168,111 @@ test('a jar the player owns is found again in the badge list', () => {
   const quaternion = locateBadge(list, 'HCOMPLEX_2_1_IMAGINARY_X');
   assert.deepEqual([quaternion.badge.id, quaternion.type, quaternion.part], ['IMAGINARY_X', 'quaternion', 1]);
   assert.equal(locateBadge(list, 'UNKNOWN'), null);
+});
+
+// A fake game in which the score and badges of a number depend only on its text, so a jar's rewrite
+// can be followed digit by digit.
+const MORE = {
+  THREE: { id: 'THREE', label: 'Three', emoji: '3️⃣', ep: 1e8 },
+  FIB: { id: 'FIB', label: 'Fibonacci Number', emoji: '🐚', ep: 1e6 },
+  FAR: { id: 'FAR', label: 'Far Away', emoji: '🛰️', ep: 1e6 },
+  DECIMAL_WHOLE: { id: 'DECIMAL_WHOLE', label: 'Whole in Disguise', emoji: '🎭', ep: 1200 },
+  NOT_A_NUMBER: { id: 'NOT_A_NUMBER', label: 'Not a Number', emoji: '🚫', ep: 9e9 },
+  NOTHINGNESS: { id: 'NOTHINGNESS', label: 'Nothingness', emoji: '⚫', ep: 8e9 },
+  CONSTANT_TAU: { id: 'CONSTANT_TAU', label: 'Tau', emoji: '🥧', ep: 7e9 },
+  TWO_WAY: { id: 'TWO_WAY', label: 'Odd ↔ Pair', emoji: '↔️', ep: 6e9 },
+  NEG_TOP: DEFS.NEG_TOP,
+};
+const WORLD = {
+  '7.14159': { ep: 1e3, badges: ['A'] },
+  '3.14159': { ep: 5e9, badges: ['A', 'THREE', 'FIB'] },
+  '1.14159': { ep: 2e3, badges: ['A'] },
+  '7.17119': { ep: 4e6, badges: ['A', 'TWO_WAY'] },
+  '6.24159': { ep: 7e9, badges: ['A', 'CONSTANT_TAU'] },
+  '7.14150': { ep: 8e9, badges: ['A', 'NOT_A_NUMBER'] },
+  '7.14100': { ep: 6e9, badges: ['A', 'NOTHINGNESS'] },
+  '7.00000': { ep: 4e9, badges: ['A', 'DECIMAL_WHOLE'] },
+  '-12': { ep: 1e3, badges: ['B'] },
+  '-13': { ep: 5e6, badges: ['B', 'NEG_TOP'] },
+};
+const analyseWorld = number => {
+  const known = WORLD[number] ?? { ep: 1e3, badges: ['A'] };
+  return { number, ep: known.ep, badges: known.badges, trashestPenalty: 0 };
+};
+const world = (options = {}) => page({
+  analyse: analyseWorld,
+  extra: { z: { resolveBadge: id => DEFS[id] ?? MORE[id] ?? null, fixedBadgeIds: () => [...Object.keys(DEFS), ...Object.keys(MORE)], negativeVersionOf: badge => (badge.id === 'A' ? { id: 'NEG_TOP' } : null) } },
+  ...options,
+});
+
+test('a jar rewrites the number: the Three jar turns 7.14159 into 3.14159', async () => {
+  const reply = await world().jar('7.14159', 'THREE');
+  assert.equal(reply.ok, true);
+  assert.deepEqual([reply.reason, reply.estimated, reply.complete], ['', true, true]);
+  assert.deepEqual(reply.after, { ep: 5e9, rarity: 'rare', number: '3.14159', edits: 1 });
+  assert.equal(reply.ep, 1e3);
+  assert.equal(reply.number, '7.14159');
+});
+
+test('a badge that needs a bigger rewrite than can be found has no predicted number', async () => {
+  const far = await world().jar('7.14159', 'FAR');
+  assert.deepEqual([far.ok, far.reason, far.estimated, far.after], [true, '', false, null]);
+});
+
+test('Whole in Disguise turns every decimal into zero, however many there are', async () => {
+  const checked = await world().jar('7.14159', 'DECIMAL_WHOLE');
+  assert.deepEqual(checked.after, { ep: 4e9, rarity: 'rare', number: '7.00000', edits: 5 });
+  assert.equal((await world().jar('12', 'DECIMAL_WHOLE')).reason, 'needsDecimal');
+});
+
+test('the negative version of a badge is checked in its place, and only goes to a negative number', async () => {
+  const taken = await world().jar('-12', 'A', true);
+  assert.deepEqual([taken.reason, taken.badge.id, taken.after?.number, taken.after?.ep], ['', 'NEG_TOP', '-13', 5e6]);
+  assert.equal((await world().jar('12', 'A', true)).reason, 'needsNegative');
+  assert.equal((await world().jar('-12', 'B', true)).ok, false, 'a badge without a negative version cannot be checked as one');
+  assert.equal((await world().list()).badges.find(badge => badge.id === 'A').negative, true);
+});
+
+test('the best jars are the numbers jars would make, best first, with every badge that makes each', async () => {
+  const best = await world().best({ number: '7.14159', radius: 2, leaveOut: { constants: true, arrows: true, rare: true } });
+  assert.equal(best.ok, true);
+  assert.equal(best.complete, true);
+  assert.equal(best.rows[0].number, '3.14159', 'the Three jar’s result tops the list because it is worth the most');
+  assert.deepEqual(best.rows[0].badges.map(badge => badge.id).sort(), ['FIB', 'THREE']);
+  assert.equal(best.rows[0].edits, 1);
+  assert.ok(best.rows.every((row, index) => index === 0 || best.rows[index - 1].ep >= row.ep), 'ranked by the EP of the number');
+  assert.ok(best.rows.every(row => row.ep > best.ep && row.gain === row.ep - best.ep), 'only results that beat the number');
+  assert.equal(best.rows.some(row => row.number === '1.14159'), false, 'a result worth less than the number is not listed');
+});
+
+test('constants, two-number badges, and NaN and Nothingness can be left out of the best jars', async () => {
+  const ids = result => result.rows.flatMap(row => row.badges.map(badge => badge.id));
+  const everything = ids(await world().best({ number: '7.14159', radius: 2 }));
+  for (const id of ['NOT_A_NUMBER', 'NOTHINGNESS', 'CONSTANT_TAU', 'TWO_WAY']) assert.ok(everything.includes(id), id + ' is ranked by default');
+  const none = ids(await world().best({ number: '7.14159', radius: 2, leaveOut: { constants: true, arrows: true, rare: true } }));
+  for (const id of ['NOT_A_NUMBER', 'NOTHINGNESS', 'CONSTANT_TAU', 'TWO_WAY']) assert.equal(none.includes(id), false, id + ' is left out');
+  const some = ids(await world().best({ number: '7.14159', radius: 2, leaveOut: { rare: true } }));
+  assert.deepEqual(['NOT_A_NUMBER', 'NOTHINGNESS', 'CONSTANT_TAU', 'TWO_WAY'].map(id => some.includes(id)), [false, false, true, true], 'each option leaves out only its own badges');
+});
+
+test('non-decimal badges are searched on decimal numbers, and the kind can be narrowed', async () => {
+  const all = await world().best({ number: '7.14159', radius: 2 });
+  assert.ok(all.rows.some(row => row.badges.some(badge => badge.group === 'other')), 'plain badges are in the list');
+  const decimal = await world().best({ number: '7.14159', radius: 2, group: 'decimal' });
+  assert.ok(decimal.rows.length > 0 && decimal.rows.every(row => row.badges.every(badge => badge.group === 'decimal')));
+  const plain = await world().best({ number: '7.14159', radius: 2, group: 'other' });
+  assert.ok(plain.rows.every(row => row.badges.every(badge => badge.group === 'other')));
+});
+
+test('only jars I have ranks the numbers the player’s own jars would make', async () => {
+  // page() installs its own fetch, so the fake jar list goes in after it.
+  const ask = (response, status) => { const game = world(); jars(response, status); return game.best({ number: '7.14159', radius: 2, owned: true }); };
+  const reply = await ask({ jars: [{ id: 'j1', badge: 'THREE', rarity: 'common' }, { id: 'j2', badge: { id: 'THREE' } }, { id: 'j3', badge: 'TWO_WAY' }, { id: 'j4', badge: null }] });
+  assert.equal(reply.ok, true);
+  assert.deepEqual(reply.rows.map(row => [row.number, row.badges.map(badge => [badge.id, badge.count])]), [['3.14159', [['THREE', 2]]], ['7.17119', [['TWO_WAY', 1]]]], 'best first, with how many jars hold each badge');
+  assert.equal(reply.jars, 4);
+  assert.deepEqual((await ask([{ badge: 'THREE' }])).rows.map(row => row.number), ['3.14159'], 'a plain list works too');
+  const out = await ask({ error: 'Sign in to use the shop.' }, 401);
+  assert.deepEqual([out.ok, /Sign in/.test(out.error)], [false, true]);
+  assert.deepEqual((await ask({ jars: [] })).rows, [], 'no jars, nothing to rank');
 });

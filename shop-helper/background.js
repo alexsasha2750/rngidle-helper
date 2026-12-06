@@ -559,7 +559,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       const request = kind === 'JAR_BADGES' ? ['list', {}]
         : kind === 'CHECK_JAR' ? ['check', { number, badge, negative: message.negative === true }]
           : ['best', {
-            number, negatives: message.negatives === true, cap: Number(message.cap), owned: message.owned === true,
+            number, radius: Number(message.radius), owned: message.owned === true,
             group: ['all', 'decimal', 'imaginary', 'other'].includes(message.group) ? message.group : 'all',
             leaveOut: { constants: message.leaveOut?.constants === true, arrows: message.leaveOut?.arrows === true, rare: message.leaveOut?.rare === true },
           }];
@@ -573,6 +573,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           id: String(item.id).slice(0, 140), label: String(item.label).slice(0, 120), emoji: String(item.emoji ?? '').slice(0, 8),
           ep: Number(item.ep) || 0, family: String(item.family ?? '').slice(0, 80), group: group(item.group),
         });
+        // The number a jar would make, with the EP and rarity the game gives it.
+        const outcome = item => (item && Number.isFinite(item.ep) && typeof item.number === 'string'
+          ? { ep: item.ep, rarity: checkedRarity({ tier: item.rarity }), number: item.number.slice(0, 250), edits: whole(item.edits) ? item.edits : 0 }
+          : null);
         if (kind === 'JAR_BADGES') {
           const badges = (Array.isArray(reply.badges) ? reply.badges : []).slice(0, 5000)
             .filter(item => item && typeof item.id === 'string' && /^[A-Za-z0-9_{}]{1,140}$/.test(item.id) && typeof item.label === 'string')
@@ -586,27 +590,24 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         }
         if (typeof reply.number !== 'string' || !Number.isFinite(reply.ep)) return { ok: false, error: 'The game returned an unexpected result.' };
         if (kind === 'BEST_JARS') {
-          const rows = (Array.isArray(reply.rows) ? reply.rows : []).slice(0, 60)
-            .filter(row => row && typeof row.id === 'string' && typeof row.label === 'string' && Number.isFinite(row.after) && Number.isFinite(row.gain))
-            .map(row => ({
-              ...summary(row), negative: row.negative === true, after: row.after, gain: row.gain, rarity: checkedRarity({ tier: row.rarity }),
-              template: String(row.template ?? row.id).slice(0, 140), concrete: row.concrete === true,
-              count: Number.isInteger(row.count) && row.count > 0 ? Math.min(row.count, 9999) : 0,
-              ...(typeof row.becomes === 'string' ? { becomes: row.becomes.slice(0, 250) } : {}),
-              values: Object.fromEntries(Object.entries(row.values ?? {}).filter(([key, value]) => ['a', 'b', 'n'].includes(key) && whole(value))),
-            }));
-          return { ok: true, result: { number: reply.number, ep: reply.ep, rarity: checkedRarity({ tier: reply.rarity }), looked: Number(reply.looked) || 0, exact: reply.exact !== false, rows, ...(Number.isInteger(reply.jars) ? { jars: reply.jars } : {}) } };
+          const rows = (Array.isArray(reply.rows) ? reply.rows : []).slice(0, 40)
+            .map(row => ({ ...outcome(row), gain: Number(row?.gain) || 0, more: whole(row?.more) ? row.more : 0, badges: (Array.isArray(row?.badges) ? row.badges : []).slice(0, 6)
+              .filter(item => item && typeof item.id === 'string' && typeof item.label === 'string')
+              .map(item => ({ ...summary(item), edits: whole(item.edits) ? item.edits : 0, count: Number.isInteger(item.count) && item.count > 0 ? Math.min(item.count, 9999) : 0 })) }))
+            .filter(row => row.number && row.badges.length);
+          return { ok: true, result: {
+            number: reply.number, ep: reply.ep, rarity: checkedRarity({ tier: reply.rarity }), looked: Number(reply.looked) || 0,
+            radius: whole(reply.radius) ? reply.radius : 2, complete: reply.complete !== false, rows, ...(Number.isInteger(reply.jars) ? { jars: reply.jars } : {}),
+          } };
         }
         if (typeof reply.badge?.label !== 'string') return { ok: false, error: 'The game returned an unexpected result.' };
-        const after = reply.after && Number.isFinite(reply.after.ep) ? { ep: reply.after.ep, rarity: checkedRarity({ tier: reply.after.rarity }) } : null;
         return {
           ok: true,
           result: {
             number: reply.number, ep: reply.ep, rarity: checkedRarity({ tier: reply.rarity }),
             reason: ['already', 'needsDecimal', 'needsNegative', 'needsImaginary', 'needsHyper'].includes(reply.reason) ? reply.reason : '',
-            estimated: reply.estimated === true && !!after,
-            ...(typeof reply.becomes === 'string' ? { becomes: reply.becomes.slice(0, 250) } : {}),
-            after,
+            complete: reply.complete !== false,
+            after: outcome(reply.after),
             badge: summary(reply.badge),
           },
         };

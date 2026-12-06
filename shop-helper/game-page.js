@@ -222,47 +222,25 @@ export async function jarInPage(op, input = {}) {
     if (op === 'list') return { ok: true, badges: buildList() };
     if (!negativeOnly) return fail(unreadable);
 
-    // ----- everything below works on one number -----
     const chunk = source.match(/analyse-number-[\w-]{8}\.js/)?.[0];
     if (!chunk) return fail(unreadable);
     const { analyseNumber } = await import(new URL(chunk, entryUrl).href);
     if (typeof analyseNumber !== 'function') return fail(unreadable);
 
-    const CAP = 1e307, TRASHEST_EP = 1760;
-    const total = ids => {
-      const best = new Map(), counted = [];
-      for (const id of ids) {
-        const def = get(id);
-        if (def?.family) { if (!best.has(def.family) || (Number(def.ep) || 0) > best.get(def.family).ep) best.set(def.family, { id, ep: Number(def.ep) || 0 }); } else counted.push(id);
-      }
-      for (const { id } of best.values()) counted.push(id);
-      const sum = list => list.reduce((t, id) => Math.min(CAP, t + (Number(get(id)?.ep) || 0)), 0);
-      const plain = sum(counted.filter(id => !negativeOnly.has(id) && !rules.isFractionalBadgeId(id) && !rules.isImaginaryBadgeId(id)));
-      const negative = sum(counted.filter(id => negativeOnly.has(id)));
-      const fractional = sum(counted.filter(id => rules.isFractionalBadgeId(id)));
-      const imaginary = sum(counted.filter(id => rules.isImaginaryBadgeId(id)));
-      const all = Math.min(CAP, plain + negative + fractional + imaginary);
-      return all > 0 && all <= TRASHEST_EP ? 0 : all;
-    };
-
     const subjectOf = number => {
       const analysis = analyseNumber(number);
       const shown = String(analysis?.number ?? number);
-      const ep = Number(analysis?.ep);
-      const have = Array.isArray(analysis?.badges) ? analysis.badges.map(String) : [];
-      const without = have.filter(id => id !== 'TRASHEST');
       const text = shown.replace(/\s+/g, '');
       return {
-        shown, ep, have, without,
-        reproduced: Number.isFinite(ep) && analysis.trashestPenalty === 0 && total(without) === ep,
+        shown,
+        ep: Number(analysis?.ep),
+        have: new Set(Array.isArray(analysis?.badges) ? analysis.badges.map(String) : []),
         kind: {
           decimal: /\d\.\d/.test(text),
           negative: /^[-−]/.test(text),
           imaginary: /\d[ijk]|[ijk]$|[ijk]\d/.test(text) && !/^(NaN|∅)$/.test(text),
           hyper: /\d[jk]|[jk]$|[jk]\d/.test(text),
         },
-        // A negative imaginary part scales some imaginary badges in the game's total; not repeated here.
-        negativeImaginary: /[-−]\d*\.?\d*[ijk]/.test(text),
       };
     };
     const tierOf = (score, shown) => {
@@ -270,29 +248,69 @@ export async function jarInPage(op, input = {}) {
     };
     // Why this number cannot take the badge ('' when it can).
     const judge = (s, badge) => {
-      if (s.have.includes(badge.id)) return 'already';
+      if (s.have.has(badge.id)) return 'already';
       if (isDecimalBadge(badge) && !s.kind.decimal) return 'needsDecimal';
       if (isNegativeBadge(badge) && !s.kind.negative) return 'needsNegative';
       if (isImaginaryBadge(badge) && !s.kind.imaginary) return 'needsImaginary';
       if (badge.id.startsWith('HCOMPLEX_') && !s.kind.hyper) return 'needsHyper';
       return '';
     };
-    const isWhole = badge => badge.id === 'DECIMAL_WHOLE' || badge.id === 'NEG_DECIMAL_WHOLE';
-    const estimable = (s, badge) => s.reproduced && !(isImaginaryBadge(badge) && s.negativeImaginary);
-    const scoreWith = (s, badge) => total([...s.without, badge.id]);
-    // What the number would score with the badge, or null when that cannot be worked out. Whole in
-    // Disguise makes every fractional digit zero, so the number becomes the same one with all-zero
-    // decimals and is scored as that number (each zero is also a "redundant zero" badge in the game).
-    const outcome = (s, badge) => {
-      if (isWhole(badge)) {
-        if (!s.kind.decimal) return null;
-        const becomes = s.shown.replace(/(\d)\.(\d+)/g, (_, whole, digits) => `${whole}.${'0'.repeat(digits.length)}`);
-        const ep = Number(analyseNumber(becomes)?.ep);
-        return Number.isFinite(ep) ? { ep, rarity: tierOf(ep, becomes), becomes } : null;
+
+    // A jar does not just add a badge: the game's release screen shows the number before and after, so
+    // the number is rewritten until it has the badge. The server picks the rewrite and cannot be asked,
+    // so this finds the numbers that differ in the fewest digits (signs and the point stay put) and
+    // lets the game's own scoring say which badges each one has. Rewrites too big to find that way
+    // (constants, exact numbers) come back as unknown instead of as a guess.
+    const BUDGET_MS = 7000;
+    const pause = () => new Promise(resolve => setTimeout(resolve, 0));
+    const search = async (s, radius, wanted) => {
+      const started = Date.now();
+      const found = new Map();
+      let complete = true;
+      const consider = (candidate, edits) => {
+        let analysis;
+        try { analysis = analyseNumber(candidate); } catch { return; }
+        const ep = Number(analysis?.ep);
+        if (!Array.isArray(analysis?.badges) || !Number.isFinite(ep)) return;
+        const number = String(analysis.number ?? candidate);
+        for (const raw of analysis.badges) {
+          const id = String(raw);
+          if (s.have.has(id) || (wanted && !wanted.has(id))) continue;
+          const now = found.get(id);
+          if (!now || edits < now.edits || (edits === now.edits && ep > now.ep)) found.set(id, { number, ep, edits });
+        }
+      };
+      // Whole in Disguise: every fractional digit becomes zero, however many there are.
+      if (s.kind.decimal) {
+        const zeroed = s.shown.replace(/(\d)\.(\d+)/g, (_, whole, digits) => `${whole}.${'0'.repeat(digits.length)}`);
+        if (zeroed !== s.shown) consider(zeroed, [...s.shown].filter((ch, i) => ch !== zeroed[i]).length);
       }
-      if (!estimable(s, badge)) return null;
-      const ep = scoreWith(s, badge);
-      return { ep, rarity: tierOf(ep, s.shown) };
+      const spots = [...s.shown].flatMap((ch, i) => (/\d/.test(ch) ? [i] : []));
+      const seen = new Set([s.shown]);
+      let frontier = [s.shown];
+      let calls = 0;
+      outer: for (let edits = 1; edits <= radius; edits++) {
+        const next = [];
+        for (const base of frontier) {
+          for (const spot of spots) {
+            for (let digit = 0; digit <= 9; digit++) {
+              if (String(digit) === base[spot]) continue;
+              const candidate = base.slice(0, spot) + digit + base.slice(spot + 1);
+              if (seen.has(candidate) || /^[-−+]?0\d/.test(candidate)) continue;
+              seen.add(candidate);
+              next.push(candidate);
+              consider(candidate, edits);
+              if (++calls % 200 === 0) {
+                await pause();
+                if (Date.now() - started > BUDGET_MS) { complete = false; break outer; }
+              }
+            }
+          }
+        }
+        frontier = next;
+        if (wanted && [...wanted].every(id => found.has(id))) break;
+      }
+      return { found, complete };
     };
 
     if (op === 'check') {
@@ -302,11 +320,11 @@ export async function jarInPage(op, input = {}) {
       if (!badge) return fail('That badge has no negative version.');
       const s = subjectOf(String(input.number));
       const reason = judge(s, badge);
-      const result = reason ? null : outcome(s, badge);
-      return {
-        ok: true, number: s.shown, ep: s.ep, rarity: tierOf(s.ep, s.shown), reason, estimated: !!result,
-        after: result ? { ep: result.ep, rarity: result.rarity } : null, ...(result?.becomes ? { becomes: result.becomes } : {}), badge: summary(badge),
-      };
+      const answer = { ok: true, number: s.shown, ep: s.ep, rarity: tierOf(s.ep, s.shown), reason, badge: summary(badge) };
+      if (reason) return { ...answer, estimated: false, complete: true, after: null };
+      const { found, complete } = await search(s, 2, new Set([badge.id]));
+      const hit = found.get(badge.id);
+      return { ...answer, estimated: !!hit, complete, after: hit ? { ep: hit.ep, rarity: tierOf(hit.ep, hit.number), number: hit.number, edits: hit.edits } : null };
     }
 
     // The badges on the jars this player owns, read from the game the way the game's own bag does.
@@ -341,53 +359,34 @@ export async function jarInPage(op, input = {}) {
 
     if (op === 'best') {
       const s = subjectOf(String(input.number));
-      const cap = Math.min(12, Math.max(2, Math.floor(Number(input.cap)) || 6));
+      const radius = Math.min(3, Math.max(1, Math.floor(Number(input.radius)) || 2));
       const group = ['decimal', 'imaginary', 'other'].includes(input.group) ? input.group : 'all';
       const leave = input.leaveOut && typeof input.leaveOut === 'object' ? input.leaveOut : {};
       // Badges hardly anyone has: the constants, the ones that take two numbers (_↔_), NaN and nothingness.
-      const rare = entryOf => (leave.constants === true && /^(CONSTANT_|DECIMAL_PI_)/.test(entryOf.id))
-        || (leave.arrows === true && entryOf.label.includes('↔'))
-        || (leave.rare === true && ['NOT_A_NUMBER', 'NOTHINGNESS', 'OG_NOTHINGNESS'].includes(entryOf.id));
-      const rows = new Map();
-      const consider = (key, base, extra, negatives) => {
-        for (const negative of negatives ? [false, true] : [false]) {
-          const badge = negative ? negativeOf(base) : base;
-          if (!badge || judge(s, badge)) continue;
-          const result = outcome(s, badge);
-          if (!result) continue;
-          const gain = result.ep - s.ep;
-          if (!(gain > 0)) continue;
-          const id = key + (negative ? '|negative' : '');
-          if (rows.get(id)?.gain >= gain) continue;
-          rows.set(id, { ...summary(badge), ...extra, negative, after: result.ep, gain, rarity: result.rarity, ...(result.becomes ? { becomes: result.becomes } : {}) });
-        }
-      };
+      const rare = badge => (leave.constants === true && /^(NEG_)?(CONSTANT_|DECIMAL_PI_)/.test(badge.id))
+        || (leave.arrows === true && badge.label.includes('↔'))
+        || (leave.rare === true && ['NOT_A_NUMBER', 'NOTHINGNESS', 'OG_NOTHINGNESS'].includes(badge.id));
       let owned = null;
       if (input.owned === true) {
         owned = await ownedBadges();
         if (owned.error) return fail(owned.error);
-        for (const [id, count] of owned.counts) consider(id, get(id), { template: id, values: {}, count, concrete: true }, false);
-      } else {
-        // Every way to fill in a pattern's numbers up to `cap` (an echo only exists for equal lengths, etc.).
-        const combos = entryOf => {
-          const params = entryOf.params ?? [];
-          if (!params.length) return [{}];
-          const ranges = params.map(param => { const out = []; for (let n = param.min; n <= Math.min(param.max, Math.max(cap, param.min)); n++) out.push(n); return out; });
-          return params.length === 1
-            ? ranges[0].map(a => ({ [params[0].key]: a }))
-            : ranges[0].flatMap(a => ranges[1].map(b => ({ [params[0].key]: a, [params[1].key]: b })));
-        };
-        for (const entryOf of buildList()) {
-          if ((group !== 'all' && entryOf.group !== group) || rare(entryOf)) continue;
-          for (const values of combos(entryOf)) {
-            const base = get(fill(entryOf.id, values));
-            if (base) consider(entryOf.id, base, { template: entryOf.id, values }, input.negatives === true);
-          }
-        }
       }
-      if (!rows.size && !s.reproduced && !owned) return fail('The game’s scoring for this number could not be repeated exactly, so its badges cannot be ranked. Try another number.');
-      const ranked = [...rows.values()].sort((a, b) => b.gain - a.gain).slice(0, 60);
-      return { ok: true, number: s.shown, ep: s.ep, rarity: tierOf(s.ep, s.shown), rows: ranked, looked: rows.size, exact: s.reproduced, ...(owned ? { jars: owned.jars } : {}) };
+      const { found, complete } = await search(s, radius, owned ? new Set(owned.counts.keys()) : null);
+      // One row per number the jars would make: many badges lead to the same number.
+      const byNumber = new Map();
+      for (const [id, hit] of found) {
+        const badge = get(id);
+        if (!badge || !(hit.ep > s.ep) || judge(s, badge) || (!owned && ((group !== 'all' && groupOf(badge) !== group) || rare(badge)))) continue;
+        const row = byNumber.get(hit.number) ?? { number: hit.number, ep: hit.ep, edits: hit.edits, rarity: tierOf(hit.ep, hit.number), badges: [] };
+        row.edits = Math.min(row.edits, hit.edits);
+        row.badges.push({ ...summary(badge), edits: hit.edits, ...(owned ? { count: owned.counts.get(id) } : {}) });
+        byNumber.set(hit.number, row);
+      }
+      const rows = [...byNumber.values()].sort((a, b) => b.ep - a.ep).slice(0, 40).map(row => {
+        const badges = row.badges.sort((a, b) => a.edits - b.edits || b.ep - a.ep);
+        return { ...row, gain: row.ep - s.ep, more: Math.max(0, badges.length - 6), badges: badges.slice(0, 6) };
+      });
+      return { ok: true, number: s.shown, ep: s.ep, rarity: tierOf(s.ep, s.shown), rows, looked: found.size, radius, complete, ...(owned ? { jars: owned.jars } : {}) };
     }
     return fail('Unknown request.');
   } catch (error) {

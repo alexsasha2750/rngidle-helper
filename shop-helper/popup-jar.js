@@ -22,8 +22,8 @@ const el = {
   negative: $('jar-negative'), negativeField: $('jar-negative-field'),
   params: $('jar-params'), imag: $('jar-imag'), type: $('jar-type'), part: $('jar-part'), partField: $('jar-part-field'),
   list: $('jar-list'), count: $('jar-count'), empty: $('jar-list-empty'), button: $('jar-button'), result: $('jar-result'),
-  bestForm: $('best-form'), bestNumber: $('best-number'), bestGroup: $('best-group'), bestCap: $('best-cap'),
-  bestNegative: $('best-negative'), bestButton: $('best-button'), bestResult: $('best-result'),
+  bestForm: $('best-form'), bestNumber: $('best-number'), bestGroup: $('best-group'), bestRadius: $('best-radius'),
+  bestButton: $('best-button'), bestResult: $('best-result'),
   leaveBox: $('best-leave'), leaveConstants: $('best-leave-constants'), leaveArrows: $('best-leave-arrows'), leaveRare: $('best-leave-rare'), bestOwned: $('best-owned'),
 };
 const MAX_SHOWN = 40;
@@ -173,15 +173,16 @@ async function loadBadges() {
 }
 
 // The big summary card shared by both screens: the number, and the EP it would have.
-function summaryCard({ number, rarity, label, ep, gain }) {
+function summaryCard({ number, rarity, label, ep, gain, was }) {
   const card = make('div', 'checker-summary jar-summary');
   const numberBlock = make('div', 'checker-number-block');
-  numberBlock.append(make('span', 'checker-result-label', t('checker.jarNumber')));
+  numberBlock.append(make('span', 'checker-result-label', t(was ? 'checker.jarResult' : 'checker.jarNumber')));
   const row = make('div', 'checker-number-row');
   const tier = normalizeRarity(rarity);
   setRarity(row.appendChild(make('strong', 'checker-number', String(number))), tier);
   if (tier) row.append(rarityPill(tier));
   numberBlock.append(row);
+  if (was) numberBlock.append(make('span', 'checker-score-compact', t('checker.jarWas', { number: was })));
   const scoreBlock = make('div', 'checker-score-block');
   scoreBlock.append(make('span', 'checker-score-label', label), make('strong', 'checker-score', t('checker.jarEpValue', { ep: full(ep) })), make('span', 'checker-score-compact', `≈ ${short(ep)} EP`));
   if (gain) scoreBlock.append(make('span', 'jar-gain', gain));
@@ -192,26 +193,29 @@ function summaryCard({ number, rarity, label, ep, gain }) {
 export function render(result, target = el.result) {
   const out = make('div', 'jar-answer');
   const holds = !result.reason;
-  const withJar = holds && result.after;
-  const gain = withJar ? result.after.ep - result.ep : 0;
+  const after = holds ? result.after : null;
+  const gain = after ? after.ep - result.ep : 0;
+  // The number after the jar is the main figure; the number you typed is the small "was" line.
   out.append(summaryCard({
-    number: result.number,
-    rarity: withJar ? result.after.rarity : result.rarity,
-    label: withJar ? t('checker.jarAfter') : t('checker.jarNow'),
-    ep: withJar ? result.after.ep : result.ep,
-    gain: withJar ? (gain > 0 ? t('checker.jarGain', { gain: short(gain) }) : t('checker.jarSame')) : '',
+    number: after ? after.number : result.number,
+    was: after && after.number !== result.number ? result.number : '',
+    rarity: after ? after.rarity : result.rarity,
+    label: after ? t('checker.jarAfter') : t('checker.jarNow'),
+    ep: after ? after.ep : result.ep,
+    gain: after ? (gain > 0 ? t('checker.jarGain', { gain: short(gain) }) : gain < 0 ? t('checker.jarLoss', { loss: short(-gain) }) : t('checker.jarSame')) : '',
   }));
   const verdict = make('p', holds ? 'jar-verdict is-good' : 'jar-verdict is-bad',
     holds ? t('checker.jarCan', { number: result.number }) : t(`checker.jar${result.reason[0].toUpperCase()}${result.reason.slice(1)}`, { number: result.number }));
   const detail = make('div', 'jar-detail');
   detail.append(make('p', 'jar-badge', `${result.badge.emoji} ${result.badge.label}`.trim()), verdict);
-  if (withJar) {
+  if (after) {
+    if (after.edits > 0) detail.append(make('p', 'jar-changes', t('checker.jarChanges', { count: after.edits, from: result.number, to: after.number })));
     const before = make('p', 'jar-before');
     before.append(make('span', 'checker-result-label', t('checker.jarNow')), make('strong', '', t('checker.jarEpValue', { ep: full(result.ep) })));
     detail.append(before);
   }
-  if (withJar && result.becomes) detail.append(make('p', 'fine-print', t('checker.jarBecomes', { number: result.becomes })));
-  if (holds && !result.after) detail.append(make('p', 'fine-print', t('checker.jarNoEstimate')));
+  if (holds && !after) detail.append(make('p', 'fine-print', t('checker.jarUnknown')));
+  if (holds && !after && !result.complete) detail.append(make('p', 'fine-print', t('checker.jarSlow')));
   out.append(detail);
   target.replaceChildren(out);
   reveal(target);
@@ -249,14 +253,14 @@ async function check(event) {
 export function renderBest(result, target = el.bestResult) {
   const out = make('div', 'jar-answer');
   out.append(summaryCard({ number: result.number, rarity: result.rarity, label: t('checker.jarNow'), ep: result.ep }));
-  if (result.exact === false) out.append(make('p', 'fine-print', t('checker.bestPartial')));
+  if (result.complete === false) out.append(make('p', 'fine-print', t('checker.bestSlow')));
   if (!result.rows.length) {
     out.append(make('p', 'fine-print', t(result.jars === undefined ? 'checker.bestNone' : 'checker.bestOwnedNone')));
     target.replaceChildren(out);
     reveal(target);
     return;
   }
-  out.append(make('p', 'best-intro', result.jars === undefined ? t('checker.bestIntro', { count: result.rows.length }) : t('checker.bestOwnedSummary', { jars: result.jars })));
+  out.append(make('p', 'best-intro', result.jars === undefined ? t('checker.bestIntro') : t('checker.bestOwnedSummary', { jars: result.jars })));
   const list = make('ol', 'best-list');
   result.rows.forEach((row, index) => {
     const item = make('li');
@@ -265,14 +269,16 @@ export function renderBest(result, target = el.bestResult) {
     pick.dataset.index = String(index);
     pick.title = t('checker.bestOpen');
     const head = make('span', 'best-head');
-    head.append(make('span', 'best-rank', String(index + 1)), make('span', 'best-name', `${row.emoji} ${row.label}`.trim()));
-    if (row.count > 1) head.append(make('span', 'best-count', t('checker.bestCount', { count: row.count })));
-    const figures = make('span', 'best-figures');
-    figures.append(make('strong', 'best-gain', `+${short(row.gain)} EP`), make('span', 'best-after', t('checker.bestAfter', { ep: short(row.after) })));
     const tier = normalizeRarity(row.rarity);
-    if (tier) figures.append(rarityPill(tier, { small: true }));
-    pick.append(head, figures);
-    if (row.becomes) pick.append(make('span', 'best-becomes', t('checker.bestBecomes', { number: row.becomes })));
+    const number = make('strong', 'best-number', row.number);
+    setRarity(number, tier);
+    head.append(make('span', 'best-rank', String(index + 1)), number);
+    if (tier) head.append(rarityPill(tier, { small: true }));
+    const figures = make('span', 'best-figures');
+    figures.append(make('strong', 'best-gain', `+${short(row.gain)} EP`), make('span', 'best-after', t('checker.jarEpValue', { ep: short(row.ep) })), make('span', 'best-after', t('checker.bestEdits', { count: row.edits })));
+    const names = row.badges.map(badge => `${badge.emoji} ${badge.label}${badge.count > 1 ? ` ×${badge.count}` : ''}`.trim());
+    if (row.more) names.push(t('checker.bestMore', { count: row.more }));
+    pick.append(head, figures, make('span', 'best-badges', names.join(' · ')));
     item.append(pick);
     list.append(item);
   });
@@ -287,23 +293,20 @@ async function findBest(event) {
   event?.preventDefault();
   const number = el.bestNumber.value.trim();
   if (!number) { message(el.bestResult, 'checker-error', t('checker.jarNeedNumber')); el.bestNumber.focus(); return; }
-  const cap = Number(el.bestCap.value);
-  if (!Number.isInteger(cap) || cap < 2 || cap > 12) { message(el.bestResult, 'checker-error', t('checker.jarRange', { min: 2, max: 12 })); return; }
+  const radius = Number(el.bestRadius.value);
   el.bestButton.disabled = true;
   message(el.bestResult, 'checker-loading', t('checker.bestSearching'));
   const leaveOut = { constants: el.leaveConstants.checked, arrows: el.leaveArrows.checked, rare: el.leaveRare.checked };
-  const reply = await send({ type: 'BEST_JARS', number, cap, group: el.bestGroup.value, negatives: el.bestNegative.checked, leaveOut, owned: el.bestOwned.checked });
+  const reply = await send({ type: 'BEST_JARS', number, radius, group: el.bestGroup.value, leaveOut, owned: el.bestOwned.checked });
   el.bestButton.disabled = false;
   if (reply.ok && reply.result) { bestRows = reply.result.rows; renderBest(reply.result); }
   else message(el.bestResult, 'checker-error', reply.error || t('checker.jarFailed'));
 }
 
-// Tapping a ranked badge opens it in the Jar checker with the same number, and checks it.
+// Tapping a ranked number opens its first badge in the Jar checker with the same number, and checks it.
 async function openRow(row) {
   await loadBadges();
-  const target = row.concrete
-    ? locateBadge(badges, row.template)
-    : { badge: badges.find(item => item.id === row.template), values: row.values ?? {}, negative: row.negative, type: 'complex', part: 0 };
+  const target = locateBadge(badges, row.badges[0]?.id);
   if (!target?.badge) return;
   el.number.value = el.bestNumber.value;
   pickBadge(target.badge, { negative: target.negative });
@@ -348,10 +351,10 @@ if (el.form) {
   el.bestNumber.addEventListener('input', () => { el.number.value = el.bestNumber.value; });
 
   const OPTIONS_KEY = 'bestJarOptions';
-  const options = { group: el.bestGroup, cap: el.bestCap, negative: el.bestNegative, constants: el.leaveConstants, arrows: el.leaveArrows, rare: el.leaveRare, owned: el.bestOwned };
+  const options = { group: el.bestGroup, radius: el.bestRadius, constants: el.leaveConstants, arrows: el.leaveArrows, rare: el.leaveRare, owned: el.bestOwned };
   const syncOptions = () => {
     const owned = el.bestOwned.checked;
-    for (const input of [el.bestGroup, el.bestCap, el.bestNegative]) input.disabled = owned;
+    el.bestGroup.disabled = owned;
     el.leaveBox.disabled = owned;
   };
   const saveOptions = () => {
