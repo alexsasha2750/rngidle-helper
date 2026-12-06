@@ -24,7 +24,7 @@ const el = {
   list: $('jar-list'), count: $('jar-count'), empty: $('jar-list-empty'), button: $('jar-button'), result: $('jar-result'),
   bestForm: $('best-form'), bestNumber: $('best-number'), bestGroup: $('best-group'), bestRadius: $('best-radius'),
   bestButton: $('best-button'), bestResult: $('best-result'),
-  leaveBox: $('best-leave'), leaveConstants: $('best-leave-constants'), leaveArrows: $('best-leave-arrows'), leaveRare: $('best-leave-rare'), leaveAcross: $('best-leave-across'), bestOwned: $('best-owned'),
+  leaveBox: $('best-leave'), leaveConstants: $('best-leave-constants'), leaveArrows: $('best-leave-arrows'), leaveRare: $('best-leave-rare'), leaveAcross: $('best-leave-across'), leavePlaces: $('best-leave-places'), bestOwned: $('best-owned'),
 };
 const MAX_SHOWN = 40;
 const grouped = value => Number(value).toLocaleString('en-US', { maximumFractionDigits: 0 });
@@ -296,7 +296,7 @@ async function findBest(event) {
   const radius = Number(el.bestRadius.value);
   el.bestButton.disabled = true;
   message(el.bestResult, 'checker-loading', t('checker.bestSearching'));
-  const leaveOut = { constants: el.leaveConstants.checked, arrows: el.leaveArrows.checked, rare: el.leaveRare.checked, across: el.leaveAcross.checked };
+  const leaveOut = { constants: el.leaveConstants.checked, arrows: el.leaveArrows.checked, rare: el.leaveRare.checked, across: el.leaveAcross.checked, places: el.leavePlaces.checked };
   const reply = await send({ type: 'BEST_JARS', number, radius, group: el.bestGroup.value, leaveOut, owned: el.bestOwned.checked });
   el.bestButton.disabled = false;
   if (reply.ok && reply.result) { bestRows = reply.result.rows; renderBest(reply.result); }
@@ -352,7 +352,7 @@ if (el.form) {
 
   // A new key, so everyone starts with the four leave-out options on.
   const OPTIONS_KEY = 'bestJarOptions2';
-  const options = { group: el.bestGroup, radius: el.bestRadius, constants: el.leaveConstants, arrows: el.leaveArrows, rare: el.leaveRare, across: el.leaveAcross, owned: el.bestOwned };
+  const options = { group: el.bestGroup, radius: el.bestRadius, constants: el.leaveConstants, arrows: el.leaveArrows, rare: el.leaveRare, across: el.leaveAcross, places: el.leavePlaces, owned: el.bestOwned };
   const syncOptions = () => {
     const owned = el.bestOwned.checked;
     el.bestGroup.disabled = owned;

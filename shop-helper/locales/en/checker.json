@@ -99,5 +99,7 @@
   "jarLoss": "{loss} EP less",
   "bestLeaveAcross": "Across the point",
   "bestLeaveAcrossHelp": "Every “Across the Point”, “Through the Point” and Rising/Falling Point jar, including exact ones like 66.6.",
-  "jarKeepsLength": "This jar keeps the number of digits of {number}, and this badge needs a different number of decimals, so it cannot be given."
+  "jarKeepsLength": "This jar keeps the number of digits of {number}, and this badge needs a different number of decimals, so it cannot be given.",
+  "bestLeavePlaces": "Decimal badges with set places",
+  "bestLeavePlacesHelp": "The original badges made decimal with a fixed number of places, like “Decimal Prime Number · 5 places”."
 }

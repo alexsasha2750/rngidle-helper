@@ -315,6 +315,7 @@ test('with equal actions, a jar prefers the change furthest to the right, even w
 });
 
 // A fake game whose badges follow their descriptions, so the rules read from the descriptions can be followed.
+const SELF_POWERS = new Set(Array.from({ length: 12 }, (_, i) => String(BigInt(i + 1) ** BigInt(i + 1))));
 function describedWorld() {
   const defs = {
     A: { id: 'A', label: 'Alpha', emoji: '🅰️', ep: 10 },
@@ -323,6 +324,11 @@ function describedWorld() {
     EON: { id: 'EON', label: 'Eon', emoji: '⏳', ep: 1e7, description: 'Ends in five zeros.' },
     'DEC_AT_8_HYDROGEN': { id: 'DEC_AT_8_HYDROGEN', label: 'Decimal Hydrogen · 8 places', emoji: '💧', ep: 1e6, description: 'Fractional digits: Contains exactly one "1".' },
     EXACT_NICE: { id: 'EXACT_NICE', label: 'Exact Nice', emoji: '😏', ep: 1e8, description: 'Exactly "69".' },
+    OUROBOROS: { id: 'OUROBOROS', label: 'Ouroboros', emoji: '🐍', ep: 1e7, description: 'A number raised to itself: nⁿ (1¹, 2², ... 7⁷).' },
+    HOMOGENEOUS: { id: 'HOMOGENEOUS', label: 'Homogeneous', emoji: '🟦', ep: 1e12, description: 'All digits are the same.' },
+    HETEROGENEOUS: { id: 'HETEROGENEOUS', label: 'Heterogeneous', emoji: '🌈', ep: 5e8, description: 'No repeated digits.' },
+    DEC_AT_5_PRIME: { id: 'DEC_AT_5_PRIME', label: 'Decimal Prime Number · 5 places', emoji: '🔢', ep: 1e13, description: 'Fractional digits: Divisible only by 1 and itself.' },
+    GOOGOLOGY_OMEGA: { id: 'GOOGOLOGY_OMEGA', label: 'Omega Naught', emoji: 'ω', ep: 1e15, description: 'Exactly 1234567890: every digit counted once, in order.' },
   };
   const analyse = number => {
     const whole = String(number).replace(/^[-−]/, '').split('.')[0];
@@ -331,6 +337,11 @@ function describedWorld() {
     if (whole.split('1').length === 2) badges.push('HYDROGEN');
     if (/00000$/.test(whole)) badges.push('EON');
     if (whole === '69') badges.push('EXACT_NICE');
+    if (/^(\d)\1+$/.test(whole)) badges.push('HOMOGENEOUS');
+    if (whole.length > 1 && new Set(whole).size === whole.length) badges.push('HETEROGENEOUS');
+    if (SELF_POWERS.has(whole)) badges.push('OUROBOROS');
+    if ((String(number).split('.')[1] ?? '').length === 5) badges.push('DEC_AT_5_PRIME');
+    if (whole === '1234567890') badges.push('GOOGOLOGY_OMEGA');
     return { number, ep: 10 + badges.reduce((sum, id) => sum + (defs[id].ep), 0), badges, trashestPenalty: 0 };
   };
   return page({ analyse, extra: { z: { resolveBadge: id => defs[id] ?? null, fixedBadgeIds: () => Object.keys(defs), negativeVersionOf: () => null } } });
@@ -357,4 +368,35 @@ test('Hydrogen-style badges keep exactly one of the digit, any number of digits'
 test('an element jar keeps the number of digits, so a badge for a different number of decimals cannot be given', async () => {
   const wrong = await describedWorld().jar('7.14159', 'DEC_AT_8_HYDROGEN');
   assert.deepEqual([wrong.reason, wrong.after], ['keepsLength', null]);
+});
+
+test('Ouroboros becomes the nearest n to the power n, well past the 7 in its description', async () => {
+  assert.equal((await describedWorld().jar('573951.678', 'OUROBOROS')).after.number, '823543.678');
+  assert.equal((await describedWorld().jar('9000000000', 'OUROBOROS')).after.number, '10000000000', '10 to the power 10 counts too');
+  assert.equal((await describedWorld().jar('30', 'OUROBOROS')).after.number, '27');
+});
+
+test('Heterogeneous keeps up to ten different digits, so a long number becomes a ten-digit one', async () => {
+  const long = (await describedWorld().jar('573951678123', 'HETEROGENEOUS')).after.number;
+  assert.deepEqual([long.length, new Set(long).size], [10, 10], 'twelve digits cannot all differ, so it keeps ten');
+  const short = (await describedWorld().jar('1122', 'HETEROGENEOUS')).after.number;
+  assert.deepEqual([short.length, new Set(short).size], [4, 4], 'a short number keeps its length');
+});
+
+test('Homogeneous keeps the digits and is ranked even when it has to change many', async () => {
+  const hom = await describedWorld().jar('5739516781234567', 'HOMOGENEOUS');
+  assert.deepEqual([hom.after.number, hom.after.edits], ['5555555555555555', 13]);
+  const best = await describedWorld().best({ number: '5739516781234567', radius: 1, leaveOut: {} });
+  assert.ok(best.rows.some(row => row.badges.some(badge => badge.id === 'HOMOGENEOUS')), 'listed although it changes 13 digits');
+});
+
+test('decimal badges with a set number of places can be left out of the best jars', async () => {
+  const ids = result => result.rows.flatMap(row => row.badges.map(badge => badge.id));
+  assert.ok(ids(await describedWorld().best({ number: '573951.678', radius: 2 })).includes('DEC_AT_5_PRIME'), 'ranked by default');
+  assert.equal(ids(await describedWorld().best({ number: '573951.678', radius: 2, leaveOut: { places: true } })).includes('DEC_AT_5_PRIME'), false);
+});
+
+test('a description that names an exact number without quotes is understood', async () => {
+  const omega = await describedWorld().jar('573951678123', 'GOOGOLOGY_OMEGA');
+  assert.equal(omega.after.number, '1234567890');
 });

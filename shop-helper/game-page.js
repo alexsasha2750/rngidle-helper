@@ -277,6 +277,7 @@ export async function jarInPage(op, input = {}) {
         if (/^Exactly/.test(text) || /^The number e \(/.test(text)) {
           if (quoted.length) quoted.forEach(item => found.exact.add(item));
           else if ((match = /\(([\d, or]+)\)/.exec(text))) (match[1].match(/\d+/g) ?? []).forEach(item => found.exact.add(item));
+          else if ((match = /^Exactly (\d+(?:\.\d+)?)/.exec(text))) found.exact.add(match[1]);
         } else if ((match = /^The number (zero|one|two|three|four|five|six|seven|eight|nine)\.$/.exec(text))) {
           found.exact.add(words[match[1]]);
         } else if (/^Contains exactly one "\d"/.test(text)) {
@@ -301,6 +302,8 @@ export async function jarInPage(op, input = {}) {
     const baseId = id => id.replace(/^(NEG_)?(DEC_AT_\d+_|DEC_)/, '');
     // The element jars ("Contains exactly one 1" and the like) keep the number of digits: they swap digits in place.
     const isElement = id => (rules_.get(baseId(id))?.one.size ?? 0) > 0;
+    // Heterogeneous and Homogeneous keep the digits they can; a number cannot have more than 10 different digits.
+    const isKeepLength = id => /^(HETEROGENEOUS|HOMOGENEOUS)$/.test(baseId(id));
     const shapeOf = text => { const m = /^[-−+]?(\d+)(?:\.(\d+))?$/.exec(text); return m ? `${m[1].length}.${(m[2] ?? '').length}` : ''; };
     // Every action on the number costs 1: removing a digit, adding one, or changing one. The jar picks the
     // rewrite with the fewest actions, and mostly by removing; among equals this prefers changes further
@@ -310,8 +313,8 @@ export async function jarInPage(op, input = {}) {
     const BUDGET_MS = 5000;
     const SCAN_MS = 2500;
     const SCAN_REACH = 600;
-    const NEAREST = /POWER|MAGNITUDE/;
-    const isNearest = id => NEAREST.test(id) || /magnitude|power/i.test(get(id)?.label ?? '');
+    const NEAREST = /POWER|MAGNITUDE|OUROBOROS/;
+    const isNearest = id => NEAREST.test(id) || /magnitude|power|ouroboros/i.test(get(id)?.label ?? '');
     const pause = () => new Promise(resolve => setTimeout(resolve, 0));
     const better = (a, b) => {
       if (!b) return true;
@@ -330,6 +333,13 @@ export async function jarInPage(op, input = {}) {
       const asValue = text => Number(text.replace('−', '-'));
       const startValue = plain ? asValue(s.shown) : 0;
       const startShape = shapeOf(s.shown);
+      const startLengths = plain ? [plain[2].length, (plain[3] ?? '').length] : [0, 0];
+      const keepsShape = (kind, text) => {
+        const m = /^[-−+]?(\d+)(?:\.(\d+))?$/.exec(text);
+        if (!m) return false;
+        const limit = kind === 'HETEROGENEOUS' ? 10 : Infinity;
+        return m[1].length === Math.min(startLengths[0], limit) && (m[2] ?? '').length === Math.min(startLengths[1], limit);
+      };
       const evaluate = candidate => {
         try {
           const analysis = analyseNumber(candidate);
@@ -346,6 +356,10 @@ export async function jarInPage(op, input = {}) {
         for (const id of result.badges) {
           if (s.have.has(id) || (wanted && !wanted.has(id))) continue;
           if (plain && isElement(id) && shapeOf(candidate) !== startShape) continue;
+          if (plain && isKeepLength(id) && !keepsShape(baseId(id), candidate)) continue;
+          // Ranking keeps to rewrites whose added or changed digits stay within the search depth (removals are free).
+          // Heterogeneous and Homogeneous are exempt: on a long number they have to change many digits.
+          if (!wanted && soft > radius && !isKeepLength(id)) continue;
           const entry = { number: result.number, ep: result.ep, edits, soft, rank, dist };
           if (better(entry, found.get(id))) found.set(id, entry);
         }
@@ -462,6 +476,22 @@ export async function jarInPage(op, input = {}) {
             out.add(common.repeat(digits.length));
             out.add(digits.map(ch => (Number(ch) % 2 ? String(Number(ch) - 1) : ch)).join(''));
             out.add(digits.map(ch => (Number(ch) % 2 ? ch : String(Number(ch) + 1))).join(''));
+            // Heterogeneous keeping as many digits as it can (at most 10): the surplus repeats are dropped and
+            // the other repeats become the unused digits nearest to them.
+            const repeats = [];
+            const firstSeen = new Set();
+            digits.forEach((ch, i) => { if (firstSeen.has(ch)) repeats.push(i); else firstSeen.add(ch); });
+            const surplus = digits.length - 10;
+            const dropped = new Set(surplus > 0 ? repeats.slice(repeats.length - surplus) : []);
+            const left = digits.filter((ch, i) => !dropped.has(i));
+            const taken = new Set();
+            const unused = [...'0123456789'].filter(d => !left.includes(d));
+            out.add(left.map(ch => {
+              if (!taken.has(ch)) { taken.add(ch); return ch; }
+              if (!unused.length) return ch;
+              unused.sort((a, b) => Math.abs(a - ch) - Math.abs(b - ch) || a - b);
+              return unused.shift();
+            }).join(''));
             out.add([...new Set(digits)].join(''));
             const half = Math.ceil(digits.length / 2);
             out.add(part.slice(0, half) + [...part.slice(0, Math.floor(digits.length / 2))].reverse().join(''));
@@ -477,11 +507,10 @@ export async function jarInPage(op, input = {}) {
           seenBuilt.add(text);
           const cost = levenshtein(s.shown, text);
           const soft = Math.max(0, cost - Math.max(0, s.shown.length - text.length));
-          // Ranking only looks at rewrites whose added or changed digits stay within the search depth; removals are free.
-          if (!wanted && soft > radius) return;
           consider(text, cost, soft);
         };
         for (const text of variantsOf(whole)) build(sign + text + (decimals ? '.' + decimals : ''));
+        for (const text of ruleSet.exact) if (text.includes('.')) build(sign + text);
         if (decimals) {
           for (const text of variantsOf(decimals)) build(`${sign}${whole}.${text}`);
           // The decimal-only shapes: exactly one half or quarter, and trailing zeros.
@@ -553,6 +582,20 @@ export async function jarInPage(op, input = {}) {
         };
         if (whole.length <= 15) for (const v of around(wholeValue)) if (v !== wholeValue) visit(sign + String(v) + (decimals ? '.' + decimals : ''), false, Math.abs(v - wholeValue));
         if (decimalValue !== null) for (const v of around(decimalValue)) if (v !== decimalValue && v < 10 ** decimals.length) visit(`${sign}${whole}.${String(v).padStart(decimals.length, '0')}`, true, Math.abs(v - decimalValue));
+        // Ouroboros: n to the power n. The game awards it for n well past the 7 its description mentions
+        // (it gives 10 000 000 000 = 10^10 too), so the nearest few are tried.
+        const selfPowers = [];
+        for (let n = 1; n <= 25; n++) selfPowers.push(BigInt(n) ** BigInt(n));
+        const gapOf = (a, b) => (a > b ? a - b : b - a);
+        const nearestSelf = value => [...selfPowers].sort((a, b) => { const da = gapOf(a, value); const db = gapOf(b, value); return da < db ? -1 : da > db ? 1 : 0; }).slice(0, 2);
+        if (whole.length <= 40) {
+          const w = BigInt(whole);
+          for (const v of nearestSelf(w)) if (v !== w) visit(sign + v.toString() + (decimals ? '.' + decimals : ''), false, Number(gapOf(v, w)));
+        }
+        if (decimals && decimals.length <= 40) {
+          const d = BigInt(decimals);
+          for (const v of nearestSelf(d)) if (v !== d && v.toString().length <= decimals.length) visit(`${sign}${whole}.${v.toString().padStart(decimals.length, '0')}`, true, Number(gapOf(v, d)));
+        }
         for (let offset = 1; offset <= SCAN_REACH; offset++) {
           if (whole.length <= 15) {
             visit(sign + String(wholeValue + offset) + (decimals ? '.' + decimals : ''), false, offset);
@@ -628,7 +671,8 @@ export async function jarInPage(op, input = {}) {
       const rare = badge => (leave.constants === true && /^(NEG_)?(CONSTANT_|DECIMAL_PI_)/.test(badge.id))
         || (leave.arrows === true && badge.label.includes('↔'))
         || (leave.rare === true && ['NOT_A_NUMBER', 'NOTHINGNESS', 'OG_NOTHINGNESS'].includes(badge.id))
-        || (leave.across === true && (/^(NEG_)?DECIMAL_(CROSS|ACROSS)_/.test(badge.id) || /(across|through) the point|(rising|falling) point/i.test(badge.label)));
+        || (leave.across === true && (/^(NEG_)?DECIMAL_(CROSS|ACROSS)_/.test(badge.id) || /(across|through) the point|(rising|falling) point/i.test(badge.label)))
+        || (leave.places === true && /^(NEG_)?DEC_AT_\d+_/.test(badge.id));
       let owned = null;
       if (input.owned === true) {
         owned = await ownedBadges();
