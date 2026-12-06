@@ -256,6 +256,43 @@ export async function jarInPage(op, input = {}) {
       return '';
     };
 
+    // What the badges' own descriptions ask for, read from the game so new badges are picked up too.
+    const rules_ = (() => {
+      const byId = new Map();
+      const words = { zero: '0', one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9' };
+      const zeros = { a: 1, double: 2, triple: 3, four: 4, five: 5 };
+      const ascending = '0123456789';
+      const descending = '9876543210';
+      for (const raw of badges.fixedBadgeIds()) {
+        const text = String(get(String(raw))?.description ?? '');
+        const found = { exact: new Set(), contains: new Set(), suffix: new Set(), one: new Set() };
+        byId.set(String(raw), found);
+        const quoted = [...text.matchAll(/"(\d+)"/g)].map(match => match[1]);
+        let match;
+        if (/^Exactly/.test(text) || /^The number e \(/.test(text)) {
+          if (quoted.length) quoted.forEach(item => found.exact.add(item));
+          else if ((match = /\(([\d, or]+)\)/.exec(text))) (match[1].match(/\d+/g) ?? []).forEach(item => found.exact.add(item));
+        } else if ((match = /^The number (zero|one|two|three|four|five|six|seven|eight|nine)\.$/.exec(text))) {
+          found.exact.add(words[match[1]]);
+        } else if (/^Contains exactly one "\d"/.test(text)) {
+          found.one.add(quoted[0]);
+        } else if (/^Contains /.test(text)) {
+          quoted.forEach(item => found.contains.add(item));
+          if (/^Contains both/.test(text) && quoted.length === 2) { found.contains.add(quoted.join('')); found.contains.add([...quoted].reverse().join('')); }
+          if ((match = /^Contains the number (\d+)/.exec(text)) || (match = /^Contains (\d{3,})/.exec(text))) found.contains.add(match[1]);
+          if ((match = /sequence of (\d+) consecutive digits/.exec(text))) {
+            const length = Number(match[1]);
+            for (let at = 0; at + length <= 10; at++) { found.contains.add(ascending.slice(at, at + length)); found.contains.add(descending.slice(at, at + length)); }
+          }
+        } else if (/^Ends in/.test(text)) {
+          quoted.forEach(item => found.suffix.add(item));
+          if ((match = /^Ends in (\d+)\./.exec(text)) || (match = /^Ends in a (\d)\./.exec(text))) found.suffix.add(match[1]);
+          if ((match = /^Ends in (a|double|triple|four|five) zeros?\./.exec(text))) found.suffix.add('0'.repeat(zeros[match[1]]));
+        }
+      }
+      return byId;
+    })();
+
     // Every action on the number costs 1: removing a digit, adding one, or changing one. The jar picks the
     // rewrite with the fewest actions, and mostly by removing; among equals this prefers changes further
     // to the right, then the number nearest the original. Powers and magnitudes are different: the jar makes
@@ -269,14 +306,15 @@ export async function jarInPage(op, input = {}) {
     const pause = () => new Promise(resolve => setTimeout(resolve, 0));
     const better = (a, b) => {
       if (!b) return true;
-      for (const key of ['edits', 'soft', 'rank', 'dist']) if (a[key] !== b[key]) return a[key] < b[key];
+      // Equal actions: removals keep the leftmost digits; changes and additions give the nearest number.
+      for (const key of a.soft === 0 ? ['edits', 'soft', 'rank', 'dist'] : ['edits', 'soft', 'dist', 'rank']) if (a[key] !== b[key]) return a[key] < b[key];
       return a.ep > b.ep;
     };
     const search = async (s, radius, wanted) => {
       const started = Date.now();
       const found = new Map();
       let complete = true;
-      const budget = wanted ? 2500 : BUDGET_MS;
+      const budget = wanted ? 3500 : BUDGET_MS;
       // A power or magnitude is found by the nearest-number walk below, so the digit search is skipped for it.
       const onlyNearest = !!wanted && [...wanted].every(id => isNearest(id));
       const plain = /^([-−+]?)(\d+)(?:\.(\d+))?$/.exec(s.shown.replace(/\s+/g, ''));
@@ -358,6 +396,87 @@ export async function jarInPage(op, input = {}) {
           const cost = whole.length - w.length + decimals.length - d.length;
           const text = sign + w + (d ? '.' + d : '');
           if (cost > 0 && !seen.has(text) && valid(text)) { deep.push({ text, cost }); add(text, cost, 0); }
+        }
+      }
+      // Rules read from the badges' own descriptions ("Exactly 1984", "Contains 666", "Ends in 99", "Contains
+      // exactly one 1", only digits 0 to 4 ...). The digit search cannot reach those when many digits must
+      // change, so the number is built directly and the game's scoring says what it has.
+      if (plain && !onlyNearest) {
+        const [, sign, whole, decimals = ''] = plain;
+        const ruleSet = { exact: new Set(), contains: new Set(), suffix: new Set(), one: new Set() };
+        for (const [id, entry] of rules_) {
+          if (wanted && ![...wanted].some(name => name.replace(/^(NEG_)?(DEC_AT_\d+_|DEC_)/, '') === id)) continue;
+          for (const key of Object.keys(ruleSet)) entry[key].forEach(value => ruleSet[key].add(value));
+        }
+        const levenshtein = (a, b) => {
+          let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+          for (let i = 1; i <= a.length; i++) {
+            const next = [i];
+            for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+            row = next;
+          }
+          return row[b.length];
+        };
+        const variantsOf = part => {
+          const out = new Set();
+          const digits = [...part];
+          for (const text of ruleSet.exact) out.add(text);
+          for (const text of ruleSet.contains) {
+            for (let at = 0; at + text.length <= part.length; at++) out.add(part.slice(0, at) + text + part.slice(at + text.length));
+            for (let at = 0; at <= part.length; at++) out.add(part.slice(0, at) + text + part.slice(at));
+          }
+          for (const text of ruleSet.suffix) {
+            if (part.length > text.length) out.add(part.slice(0, part.length - text.length) + text);
+            out.add(part + text);
+            out.add(text);
+          }
+          for (const digit of ruleSet.one) {
+            if (digits.filter(ch => ch === digit).length < 2) continue;
+            let seenOne = false;
+            out.add(digits.filter(ch => ch !== digit || (!seenOne && (seenOne = true))).join(''));
+            seenOne = false;
+            out.add(digits.map(ch => (ch !== digit || (!seenOne && (seenOne = true)) ? ch : String((Number(digit) + 1) % 10))).join(''));
+          }
+          for (const allowed of [[0, 1, 2, 3, 4], [5, 6, 7, 8, 9], [0, 1], [1, 2, 3, 4, 5, 6, 7, 8, 9], [0, 3, 6, 9]]) {
+            const near = digit => allowed.reduce((best, a) => (Math.abs(a - digit) < Math.abs(best - digit) ? a : best), allowed[0]);
+            out.add(digits.map(ch => (allowed.includes(Number(ch)) ? ch : String(near(Number(ch))))).join(''));
+            out.add(digits.filter(ch => allowed.includes(Number(ch))).join(''));
+          }
+          if (digits.length > 1) {
+            const counts = new Map();
+            for (const ch of digits) counts.set(ch, (counts.get(ch) ?? 0) + 1);
+            const common = [...counts.entries()].sort((a, b) => b[1] - a[1] || Number(a[0]) - Number(b[0]))[0][0];
+            out.add(common.repeat(digits.length));
+            out.add(digits.map(ch => (Number(ch) % 2 ? String(Number(ch) - 1) : ch)).join(''));
+            out.add(digits.map(ch => (Number(ch) % 2 ? ch : String(Number(ch) + 1))).join(''));
+            out.add([...new Set(digits)].join(''));
+            const half = Math.ceil(digits.length / 2);
+            out.add(part.slice(0, half) + [...part.slice(0, Math.floor(digits.length / 2))].reverse().join(''));
+            out.add([...part.slice(digits.length - half)].reverse().join('').slice(0, Math.floor(digits.length / 2)) + part.slice(digits.length - half));
+            if (digits.length % 2 === 0) out.add(part.slice(0, digits.length / 2).repeat(2));
+          }
+          out.delete('');
+          return [...out];
+        };
+        const seenBuilt = new Set([s.shown]);
+        const build = text => {
+          if (seenBuilt.has(text) || !valid(text)) return;
+          seenBuilt.add(text);
+          const cost = levenshtein(s.shown, text);
+          const soft = Math.max(0, cost - Math.max(0, s.shown.length - text.length));
+          // Ranking only looks at rewrites whose added or changed digits stay within the search depth; removals are free.
+          if (!wanted && soft > radius) return;
+          consider(text, cost, soft);
+        };
+        for (const text of variantsOf(whole)) build(sign + text + (decimals ? '.' + decimals : ''));
+        if (decimals) {
+          for (const text of variantsOf(decimals)) build(`${sign}${whole}.${text}`);
+          // The decimal-only shapes: exactly one half or quarter, and trailing zeros.
+          for (let length = 1; length <= decimals.length + 1; length++) {
+            for (const lead of ['5', '25', '75']) if (lead.length <= length) build(`${sign}${whole}.${lead.padEnd(length, '0')}`);
+          }
+          for (let zeros = 1; zeros <= decimals.length; zeros++) build(`${sign}${whole}.${decimals.slice(0, decimals.length - zeros)}${'0'.repeat(zeros)}`);
+          for (let extra = 1; extra <= 3; extra++) build(`${sign}${whole}.${decimals}${'0'.repeat(extra)}`);
         }
       }
       outer: for (let level = 1; level <= (onlyNearest ? 0 : radius); level++) {

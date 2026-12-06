@@ -313,3 +313,41 @@ test('with equal actions, a jar prefers the change furthest to the right, even w
   const reply = await world().jar('7.14159', 'RIGHT');
   assert.deepEqual([reply.after.number, reply.after.ep, reply.after.edits], ['7.14158', 2e3, 1]);
 });
+
+// A fake game whose badges follow their descriptions, so the rules read from the descriptions can be followed.
+function describedWorld() {
+  const defs = {
+    A: { id: 'A', label: 'Alpha', emoji: '🅰️', ep: 10 },
+    BIG_BROTHER: { id: 'BIG_BROTHER', label: 'Big Brother', emoji: '👁️', ep: 1e9, description: 'Contains "1984".' },
+    HYDROGEN: { id: 'HYDROGEN', label: 'Hydrogen (1)', emoji: '💧', ep: 1e6, description: 'Contains exactly one "1".' },
+    EON: { id: 'EON', label: 'Eon', emoji: '⏳', ep: 1e7, description: 'Ends in five zeros.' },
+    EXACT_NICE: { id: 'EXACT_NICE', label: 'Exact Nice', emoji: '😏', ep: 1e8, description: 'Exactly "69".' },
+  };
+  const analyse = number => {
+    const whole = String(number).replace(/^[-−]/, '').split('.')[0];
+    const badges = ['A'];
+    if (whole.includes('1984')) badges.push('BIG_BROTHER');
+    if (whole.split('1').length === 2) badges.push('HYDROGEN');
+    if (/00000$/.test(whole)) badges.push('EON');
+    if (whole === '69') badges.push('EXACT_NICE');
+    return { number, ep: 10 + badges.reduce((sum, id) => sum + (defs[id].ep), 0), badges, trashestPenalty: 0 };
+  };
+  return page({ analyse, extra: { z: { resolveBadge: id => defs[id] ?? null, fixedBadgeIds: () => Object.keys(defs), negativeVersionOf: () => null } } });
+}
+
+test('badges that ask for text are built from their descriptions, however many digits that takes', async () => {
+  const contains = await describedWorld().jar('573951.678', 'BIG_BROTHER');
+  assert.deepEqual([contains.after.number, contains.after.edits], ['571984.678', 3], 'the 1984 replaces the three digits that differ least');
+  const exact = await describedWorld().jar('573951.678', 'EXACT_NICE');
+  assert.deepEqual([exact.after.number, exact.after.edits], ['69.678', 5], 'an exact badge makes the whole part exactly that');
+  const ends = await describedWorld().jar('573951.678', 'EON');
+  assert.deepEqual([ends.after.number, ends.after.edits], ['500000.678', 5], 'five zeros on the end, nearest to the original');
+});
+
+test('Hydrogen-style badges keep exactly one of the digit, any number of digits', async () => {
+  const many = await describedWorld().jar('111111.5', 'HYDROGEN');
+  assert.deepEqual([many.after.number, many.after.edits], ['1.5', 5], 'the extra ones are removed');
+  const none = await describedWorld().jar('7.14159', 'HYDROGEN');
+  assert.equal(none.after.edits, 1, 'a number with no 1 in its whole part gets one');
+  assert.equal((await describedWorld().jar('573951.678', 'HYDROGEN')).reason, 'already', 'it already has exactly one, so the jar cannot give it again');
+});
