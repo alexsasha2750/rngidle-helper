@@ -558,7 +558,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       if (kind === 'CHECK_JAR' && !/^[A-Za-z0-9_]{1,120}$/.test(badge)) return { ok: false, error: 'Pick a badge first.' };
       const request = kind === 'JAR_BADGES' ? ['list', {}]
         : kind === 'CHECK_JAR' ? ['check', { number, badge, negative: message.negative === true }]
-          : ['best', { number, negatives: message.negatives === true, cap: Number(message.cap), group: ['all', 'decimal', 'imaginary', 'other'].includes(message.group) ? message.group : 'all' }];
+          : ['best', {
+            number, negatives: message.negatives === true, cap: Number(message.cap), owned: message.owned === true,
+            group: ['all', 'decimal', 'imaginary', 'other'].includes(message.group) ? message.group : 'all',
+            leaveOut: { constants: message.leaveOut?.constants === true, arrows: message.leaveOut?.arrows === true, rare: message.leaveOut?.rare === true },
+          }];
       try {
         const frames = await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: 'MAIN', func: jarInPage, args: request });
         const reply = frames?.[0]?.result;
@@ -586,10 +590,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             .filter(row => row && typeof row.id === 'string' && typeof row.label === 'string' && Number.isFinite(row.after) && Number.isFinite(row.gain))
             .map(row => ({
               ...summary(row), negative: row.negative === true, after: row.after, gain: row.gain, rarity: checkedRarity({ tier: row.rarity }),
-              template: String(row.template ?? row.id).slice(0, 140),
+              template: String(row.template ?? row.id).slice(0, 140), concrete: row.concrete === true,
+              count: Number.isInteger(row.count) && row.count > 0 ? Math.min(row.count, 9999) : 0,
+              ...(typeof row.becomes === 'string' ? { becomes: row.becomes.slice(0, 250) } : {}),
               values: Object.fromEntries(Object.entries(row.values ?? {}).filter(([key, value]) => ['a', 'b', 'n'].includes(key) && whole(value))),
             }));
-          return { ok: true, result: { number: reply.number, ep: reply.ep, rarity: checkedRarity({ tier: reply.rarity }), looked: Number(reply.looked) || 0, rows } };
+          return { ok: true, result: { number: reply.number, ep: reply.ep, rarity: checkedRarity({ tier: reply.rarity }), looked: Number(reply.looked) || 0, exact: reply.exact !== false, rows, ...(Number.isInteger(reply.jars) ? { jars: reply.jars } : {}) } };
         }
         if (typeof reply.badge?.label !== 'string') return { ok: false, error: 'The game returned an unexpected result.' };
         const after = reply.after && Number.isFinite(reply.after.ep) ? { ep: reply.after.ep, rarity: checkedRarity({ tier: reply.after.rarity }) } : null;
@@ -599,6 +605,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             number: reply.number, ep: reply.ep, rarity: checkedRarity({ tier: reply.rarity }),
             reason: ['already', 'needsDecimal', 'needsNegative', 'needsImaginary', 'needsHyper'].includes(reply.reason) ? reply.reason : '',
             estimated: reply.estimated === true && !!after,
+            ...(typeof reply.becomes === 'string' ? { becomes: reply.becomes.slice(0, 250) } : {}),
             after,
             badge: summary(reply.badge),
           },

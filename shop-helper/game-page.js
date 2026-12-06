@@ -277,8 +277,23 @@ export async function jarInPage(op, input = {}) {
       if (badge.id.startsWith('HCOMPLEX_') && !s.kind.hyper) return 'needsHyper';
       return '';
     };
+    const isWhole = badge => badge.id === 'DECIMAL_WHOLE' || badge.id === 'NEG_DECIMAL_WHOLE';
     const estimable = (s, badge) => s.reproduced && !(isImaginaryBadge(badge) && s.negativeImaginary);
     const scoreWith = (s, badge) => total([...s.without, badge.id]);
+    // What the number would score with the badge, or null when that cannot be worked out. Whole in
+    // Disguise makes every fractional digit zero, so the number becomes the same one with all-zero
+    // decimals and is scored as that number (each zero is also a "redundant zero" badge in the game).
+    const outcome = (s, badge) => {
+      if (isWhole(badge)) {
+        if (!s.kind.decimal) return null;
+        const becomes = s.shown.replace(/(\d)\.(\d+)/g, (_, whole, digits) => `${whole}.${'0'.repeat(digits.length)}`);
+        const ep = Number(analyseNumber(becomes)?.ep);
+        return Number.isFinite(ep) ? { ep, rarity: tierOf(ep, becomes), becomes } : null;
+      }
+      if (!estimable(s, badge)) return null;
+      const ep = scoreWith(s, badge);
+      return { ep, rarity: tierOf(ep, s.shown) };
+    };
 
     if (op === 'check') {
       const base = get(String(input.badge));
@@ -287,44 +302,92 @@ export async function jarInPage(op, input = {}) {
       if (!badge) return fail('That badge has no negative version.');
       const s = subjectOf(String(input.number));
       const reason = judge(s, badge);
-      const after = !reason && estimable(s, badge) ? (score => ({ ep: score, rarity: tierOf(score, s.shown) }))(scoreWith(s, badge)) : null;
-      return { ok: true, number: s.shown, ep: s.ep, rarity: tierOf(s.ep, s.shown), reason, estimated: !!after, after, badge: summary(badge) };
+      const result = reason ? null : outcome(s, badge);
+      return {
+        ok: true, number: s.shown, ep: s.ep, rarity: tierOf(s.ep, s.shown), reason, estimated: !!result,
+        after: result ? { ep: result.ep, rarity: result.rarity } : null, ...(result?.becomes ? { becomes: result.becomes } : {}), badge: summary(badge),
+      };
     }
+
+    // The badges on the jars this player owns, read from the game the way the game's own bag does.
+    // The answer's exact shape is not relied on: every jar is an entry of the first list in it, and a
+    // jar's badge is any text in that entry the game recognises as a badge.
+    const ownedBadges = async () => {
+      let response;
+      try { response = await fetch('/api/items/jars', { credentials: 'include' }); } catch { return { error: 'Could not reach the game to read your jars.' }; }
+      if (response.status === 401 || response.status === 403) return { error: 'Sign in to RNGidle in the open tab to use your own jars.' };
+      if (!response.ok) return { error: 'The game would not list your jars right now. Try again in a moment.' };
+      let body;
+      try { body = await response.json(); } catch { return { error: 'The game’s list of jars could not be read.' }; }
+      const firstList = (node, depth = 0) => {
+        if (Array.isArray(node)) return node;
+        if (!node || typeof node !== 'object' || depth > 2) return null;
+        for (const value of Object.values(node)) { const found = firstList(value, depth + 1); if (found) return found; }
+        return null;
+      };
+      const strings = (node, found, depth = 0) => {
+        if (typeof node === 'string') found.push(node);
+        else if (node && typeof node === 'object' && depth < 5) for (const value of Object.values(node)) strings(value, found, depth + 1);
+        return found;
+      };
+      const jars = firstList(body) ?? [];
+      const counts = new Map();
+      for (const jar of jars) {
+        const ids = new Set(strings(jar, []).filter(text => /^[A-Za-z0-9_]{1,140}$/.test(text) && get(text)));
+        for (const id of ids) counts.set(id, (counts.get(id) ?? 0) + 1);
+      }
+      return { jars: jars.length, counts };
+    };
 
     if (op === 'best') {
       const s = subjectOf(String(input.number));
-      if (!s.reproduced) return fail('The game’s scoring for this number could not be repeated exactly, so its badges cannot be ranked. Try another number.');
       const cap = Math.min(12, Math.max(2, Math.floor(Number(input.cap)) || 6));
       const group = ['decimal', 'imaginary', 'other'].includes(input.group) ? input.group : 'all';
-      // Every way to fill in a pattern's numbers up to `cap` (an echo only exists for equal lengths, etc.).
-      const combos = entryOf => {
-        const params = entryOf.params ?? [];
-        if (!params.length) return [{}];
-        const ranges = params.map(param => { const out = []; for (let n = param.min; n <= Math.min(param.max, Math.max(cap, param.min)); n++) out.push(n); return out; });
-        return params.length === 1
-          ? ranges[0].map(a => ({ [params[0].key]: a }))
-          : ranges[0].flatMap(a => ranges[1].map(b => ({ [params[0].key]: a, [params[1].key]: b })));
-      };
+      const leave = input.leaveOut && typeof input.leaveOut === 'object' ? input.leaveOut : {};
+      // Badges hardly anyone has: the constants, the ones that take two numbers (_↔_), NaN and nothingness.
+      const rare = entryOf => (leave.constants === true && /^(CONSTANT_|DECIMAL_PI_)/.test(entryOf.id))
+        || (leave.arrows === true && entryOf.label.includes('↔'))
+        || (leave.rare === true && ['NOT_A_NUMBER', 'NOTHINGNESS', 'OG_NOTHINGNESS'].includes(entryOf.id));
       const rows = new Map();
-      for (const entryOf of buildList()) {
-        if (group !== 'all' && entryOf.group !== group) continue;
-        for (const values of combos(entryOf)) {
-          const base = get(fill(entryOf.id, values));
-          if (!base) continue;
-          for (const negative of input.negatives ? [false, true] : [false]) {
-            const badge = negative ? negativeOf(base) : base;
-            if (!badge || judge(s, badge) || !estimable(s, badge)) continue;
-            const after = scoreWith(s, badge);
-            const gain = after - s.ep;
-            if (!(gain > 0)) continue;
-            const key = entryOf.id + (negative ? '|negative' : '');
-            if (rows.get(key)?.gain >= gain) continue;
-            rows.set(key, { ...summary(badge), template: entryOf.id, values, negative, after, gain, rarity: tierOf(after, s.shown) });
+      const consider = (key, base, extra, negatives) => {
+        for (const negative of negatives ? [false, true] : [false]) {
+          const badge = negative ? negativeOf(base) : base;
+          if (!badge || judge(s, badge)) continue;
+          const result = outcome(s, badge);
+          if (!result) continue;
+          const gain = result.ep - s.ep;
+          if (!(gain > 0)) continue;
+          const id = key + (negative ? '|negative' : '');
+          if (rows.get(id)?.gain >= gain) continue;
+          rows.set(id, { ...summary(badge), ...extra, negative, after: result.ep, gain, rarity: result.rarity, ...(result.becomes ? { becomes: result.becomes } : {}) });
+        }
+      };
+      let owned = null;
+      if (input.owned === true) {
+        owned = await ownedBadges();
+        if (owned.error) return fail(owned.error);
+        for (const [id, count] of owned.counts) consider(id, get(id), { template: id, values: {}, count, concrete: true }, false);
+      } else {
+        // Every way to fill in a pattern's numbers up to `cap` (an echo only exists for equal lengths, etc.).
+        const combos = entryOf => {
+          const params = entryOf.params ?? [];
+          if (!params.length) return [{}];
+          const ranges = params.map(param => { const out = []; for (let n = param.min; n <= Math.min(param.max, Math.max(cap, param.min)); n++) out.push(n); return out; });
+          return params.length === 1
+            ? ranges[0].map(a => ({ [params[0].key]: a }))
+            : ranges[0].flatMap(a => ranges[1].map(b => ({ [params[0].key]: a, [params[1].key]: b })));
+        };
+        for (const entryOf of buildList()) {
+          if ((group !== 'all' && entryOf.group !== group) || rare(entryOf)) continue;
+          for (const values of combos(entryOf)) {
+            const base = get(fill(entryOf.id, values));
+            if (base) consider(entryOf.id, base, { template: entryOf.id, values }, input.negatives === true);
           }
         }
       }
+      if (!rows.size && !s.reproduced && !owned) return fail('The game’s scoring for this number could not be repeated exactly, so its badges cannot be ranked. Try another number.');
       const ranked = [...rows.values()].sort((a, b) => b.gain - a.gain).slice(0, 60);
-      return { ok: true, number: s.shown, ep: s.ep, rarity: tierOf(s.ep, s.shown), rows: ranked, looked: rows.size };
+      return { ok: true, number: s.shown, ep: s.ep, rarity: tierOf(s.ep, s.shown), rows: ranked, looked: rows.size, exact: s.reproduced, ...(owned ? { jars: owned.jars } : {}) };
     }
     return fail('Unknown request.');
   } catch (error) {

@@ -69,5 +69,20 @@
   "bestIntro": "Best {count} badges for this number. Tap one to check it in the Jar checker.",
   "bestOpen": "Check this badge in the Jar checker",
   "bestAfter": "→ {ep} EP",
-  "bestLooked": "{count} badges would add EP; the best are shown."
+  "bestLooked": "{count} badges would add EP; the best are shown.",
+  "bestLeaveTitle": "Leave out rare badges",
+  "bestLeaveConstants": "Constants",
+  "bestLeaveConstantsHelp": "Pi, e, tau, the golden ratio and the like.",
+  "bestLeaveArrows": "Two-number badges (_↔_)",
+  "bestLeaveArrowsHelp": "The ones that read “5↔5”.",
+  "bestLeaveRare": "NaN and Nothingness",
+  "bestLeaveRareHelp": "Not a Number, Nothingness and OG Empty Set.",
+  "bestOwned": "Only jars I have",
+  "bestOwnedHelp": "Reads your Full Soul Jars from the game, so you need to be signed in. The options above are ignored.",
+  "bestOwnedSummary": "Looked through {jars} of your jars.",
+  "bestOwnedNone": "None of your jars would add EP to this number.",
+  "bestPartial": "The game’s scoring for this number could not be repeated exactly, so only Whole in Disguise could be worked out.",
+  "bestCount": "× {count}",
+  "bestBecomes": "The number becomes {number}",
+  "jarBecomes": "Whole in Disguise turns every decimal into 0, so the number is scored as {number}."
 }

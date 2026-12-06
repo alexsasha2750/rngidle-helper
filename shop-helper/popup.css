@@ -938,3 +938,9 @@ html[data-calm="true"] .glitch-state { animation: none !important; }
 .best-gain { font: 800 14px var(--mono); color: var(--t-good, #34d399); }
 .best-after { font: 600 12px var(--mono); color: var(--muted); }
 .jar-chosen .filter-option input[type="checkbox"], .best-form .filter-option input[type="checkbox"] { flex: none; }
+
+.best-leave { display: grid; gap: 6px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.best-leave legend { padding: 0; margin-bottom: 6px; font-size: 12px; font-weight: 650; color: var(--muted); }
+.best-leave:disabled, .jar-params:has(:disabled) { opacity: 0.5; }
+.best-count { flex: none; font: 600 12px/22px var(--mono); color: var(--muted); }
+.best-becomes { padding-left: 32px; font: 600 12px var(--mono); color: var(--muted); overflow-wrap: anywhere; }

@@ -609,6 +609,25 @@
                       <input id="best-negative" type="checkbox">
                       <span><strong data-i18n="checker.bestNegative">Include negative versions</strong><small data-i18n="checker.bestNegativeHelp">Only useful for a negative number.</small></span>
                     </label>
+                    <fieldset class="best-leave" id="best-leave">
+                      <legend data-i18n="checker.bestLeaveTitle">Leave out rare badges</legend>
+                      <label class="filter-option" for="best-leave-constants">
+                        <input id="best-leave-constants" type="checkbox">
+                        <span><strong data-i18n="checker.bestLeaveConstants">Constants</strong><small data-i18n="checker.bestLeaveConstantsHelp">Pi, e, tau, the golden ratio and the like.</small></span>
+                      </label>
+                      <label class="filter-option" for="best-leave-arrows">
+                        <input id="best-leave-arrows" type="checkbox">
+                        <span><strong data-i18n="checker.bestLeaveArrows">Two-number badges (_↔_)</strong><small data-i18n="checker.bestLeaveArrowsHelp">The ones that read “5↔5”.</small></span>
+                      </label>
+                      <label class="filter-option" for="best-leave-rare">
+                        <input id="best-leave-rare" type="checkbox">
+                        <span><strong data-i18n="checker.bestLeaveRare">NaN and Nothingness</strong><small data-i18n="checker.bestLeaveRareHelp">Not a Number, Nothingness and OG Empty Set.</small></span>
+                      </label>
+                    </fieldset>
+                    <label class="filter-option" for="best-owned">
+                      <input id="best-owned" type="checkbox">
+                      <span><strong data-i18n="checker.bestOwned">Only jars I have</strong><small data-i18n="checker.bestOwnedHelp">Reads your Full Soul Jars from the game, so you need to be signed in. The options above are ignored.</small></span>
+                    </label>
                   </div>
                   <button class="btn btn-primary btn-large" id="best-button" type="submit"><span class="btn-label" data-i18n="checker.bestFind">Find the best badges</span></button>
                 </form>

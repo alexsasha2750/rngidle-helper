@@ -24,6 +24,7 @@ const el = {
   list: $('jar-list'), count: $('jar-count'), empty: $('jar-list-empty'), button: $('jar-button'), result: $('jar-result'),
   bestForm: $('best-form'), bestNumber: $('best-number'), bestGroup: $('best-group'), bestCap: $('best-cap'),
   bestNegative: $('best-negative'), bestButton: $('best-button'), bestResult: $('best-result'),
+  leaveBox: $('best-leave'), leaveConstants: $('best-leave-constants'), leaveArrows: $('best-leave-arrows'), leaveRare: $('best-leave-rare'), bestOwned: $('best-owned'),
 };
 const MAX_SHOWN = 40;
 const grouped = value => Number(value).toLocaleString('en-US', { maximumFractionDigits: 0 });
@@ -42,6 +43,30 @@ export function badgeIdFor(badge, values, type = 'complex', part = 0) {
   const id = fill(badge.id, values);
   const hyper = badge.group === 'imaginary' ? TYPES[type] : null;
   return hyper ? `HCOMPLEX_${hyper.level}_${part}_${id}` : id;
+}
+
+// Finds a listed badge from the id of a concrete one (a jar the player owns): plain ids match directly,
+// numbered ones through their pattern, and the NEG_ and HCOMPLEX_ forms are peeled off first.
+export function locateBadge(list, id) {
+  let rest = String(id);
+  let negative = false, type = 'complex', part = 0;
+  const hyper = /^HCOMPLEX_(\d+)_(\d+)_(.+)$/.exec(rest);
+  const name = hyper ? Object.keys(TYPES).find(key => TYPES[key]?.level === Number(hyper[1])) : null;
+  if (hyper && name) { type = name; part = Number(hyper[2]); rest = hyper[3]; }
+  if (rest.startsWith('NEG_')) { negative = true; rest = rest.slice(4); }
+  const exact = list.find(badge => badge.id === rest);
+  if (exact) return { badge: exact, values: {}, negative, type, part };
+  for (const badge of list) {
+    if (!badge.params?.length) continue;
+    const keys = [];
+    let source = '^';
+    badge.id.split(/\{(\w+)\}/).forEach((piece, index) => {
+      if (index % 2) { keys.push(piece); source += '(\\d+)'; } else source += piece.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    });
+    const match = new RegExp(source + '$').exec(rest);
+    if (match) return { badge, values: Object.fromEntries(keys.map((key, index) => [key, Number(match[index + 1])])), negative, type, part };
+  }
+  return null;
 }
 
 // Search ignores case and accents, looks at the badge's name and id, and skips the {a}/{b}/{n} marks.
@@ -185,6 +210,7 @@ export function render(result, target = el.result) {
     before.append(make('span', 'checker-result-label', t('checker.jarNow')), make('strong', '', t('checker.jarEpValue', { ep: full(result.ep) })));
     detail.append(before);
   }
+  if (withJar && result.becomes) detail.append(make('p', 'fine-print', t('checker.jarBecomes', { number: result.becomes })));
   if (holds && !result.after) detail.append(make('p', 'fine-print', t('checker.jarNoEstimate')));
   out.append(detail);
   target.replaceChildren(out);
@@ -223,13 +249,14 @@ async function check(event) {
 export function renderBest(result, target = el.bestResult) {
   const out = make('div', 'jar-answer');
   out.append(summaryCard({ number: result.number, rarity: result.rarity, label: t('checker.jarNow'), ep: result.ep }));
+  if (result.exact === false) out.append(make('p', 'fine-print', t('checker.bestPartial')));
   if (!result.rows.length) {
-    out.append(make('p', 'fine-print', t('checker.bestNone')));
+    out.append(make('p', 'fine-print', t(result.jars === undefined ? 'checker.bestNone' : 'checker.bestOwnedNone')));
     target.replaceChildren(out);
     reveal(target);
     return;
   }
-  out.append(make('p', 'best-intro', t('checker.bestIntro', { count: result.rows.length })));
+  out.append(make('p', 'best-intro', result.jars === undefined ? t('checker.bestIntro', { count: result.rows.length }) : t('checker.bestOwnedSummary', { jars: result.jars })));
   const list = make('ol', 'best-list');
   result.rows.forEach((row, index) => {
     const item = make('li');
@@ -239,11 +266,13 @@ export function renderBest(result, target = el.bestResult) {
     pick.title = t('checker.bestOpen');
     const head = make('span', 'best-head');
     head.append(make('span', 'best-rank', String(index + 1)), make('span', 'best-name', `${row.emoji} ${row.label}`.trim()));
+    if (row.count > 1) head.append(make('span', 'best-count', t('checker.bestCount', { count: row.count })));
     const figures = make('span', 'best-figures');
     figures.append(make('strong', 'best-gain', `+${short(row.gain)} EP`), make('span', 'best-after', t('checker.bestAfter', { ep: short(row.after) })));
     const tier = normalizeRarity(row.rarity);
     if (tier) figures.append(rarityPill(tier, { small: true }));
     pick.append(head, figures);
+    if (row.becomes) pick.append(make('span', 'best-becomes', t('checker.bestBecomes', { number: row.becomes })));
     item.append(pick);
     list.append(item);
   });
@@ -262,7 +291,8 @@ async function findBest(event) {
   if (!Number.isInteger(cap) || cap < 2 || cap > 12) { message(el.bestResult, 'checker-error', t('checker.jarRange', { min: 2, max: 12 })); return; }
   el.bestButton.disabled = true;
   message(el.bestResult, 'checker-loading', t('checker.bestSearching'));
-  const reply = await send({ type: 'BEST_JARS', number, cap, group: el.bestGroup.value, negatives: el.bestNegative.checked });
+  const leaveOut = { constants: el.leaveConstants.checked, arrows: el.leaveArrows.checked, rare: el.leaveRare.checked };
+  const reply = await send({ type: 'BEST_JARS', number, cap, group: el.bestGroup.value, negatives: el.bestNegative.checked, leaveOut, owned: el.bestOwned.checked });
   el.bestButton.disabled = false;
   if (reply.ok && reply.result) { bestRows = reply.result.rows; renderBest(reply.result); }
   else message(el.bestResult, 'checker-error', reply.error || t('checker.jarFailed'));
@@ -271,11 +301,15 @@ async function findBest(event) {
 // Tapping a ranked badge opens it in the Jar checker with the same number, and checks it.
 async function openRow(row) {
   await loadBadges();
-  const badge = badges.find(item => item.id === row.template);
-  if (!badge) return;
+  const target = row.concrete
+    ? locateBadge(badges, row.template)
+    : { badge: badges.find(item => item.id === row.template), values: row.values ?? {}, negative: row.negative, type: 'complex', part: 0 };
+  if (!target?.badge) return;
   el.number.value = el.bestNumber.value;
-  pickBadge(badge, { negative: row.negative });
-  for (const [key, value] of Object.entries(row.values ?? {})) values[key] = value;
+  pickBadge(target.badge, { negative: target.negative });
+  Object.assign(values, target.values);
+  el.type.value = target.type;
+  el.part.value = String(target.part);
   renderOptions();
   renderChosen();
   document.getElementById('subtab-jar')?.click();
@@ -312,6 +346,27 @@ if (el.form) {
   // One starting number for both screens.
   el.number.addEventListener('input', () => { el.bestNumber.value = el.number.value; });
   el.bestNumber.addEventListener('input', () => { el.number.value = el.bestNumber.value; });
+
+  const OPTIONS_KEY = 'bestJarOptions';
+  const options = { group: el.bestGroup, cap: el.bestCap, negative: el.bestNegative, constants: el.leaveConstants, arrows: el.leaveArrows, rare: el.leaveRare, owned: el.bestOwned };
+  const syncOptions = () => {
+    const owned = el.bestOwned.checked;
+    for (const input of [el.bestGroup, el.bestCap, el.bestNegative]) input.disabled = owned;
+    el.leaveBox.disabled = owned;
+  };
+  const saveOptions = () => {
+    syncOptions();
+    const saved = Object.fromEntries(Object.entries(options).map(([key, input]) => [key, input.type === 'checkbox' ? input.checked : input.value]));
+    chrome.storage?.local.set({ [OPTIONS_KEY]: saved }).catch(() => {});
+  };
+  chrome.storage?.local.get(OPTIONS_KEY).then(({ [OPTIONS_KEY]: saved }) => {
+    for (const [key, input] of Object.entries(options)) {
+      if (saved?.[key] === undefined) continue;
+      if (input.type === 'checkbox') input.checked = saved[key] === true; else input.value = String(saved[key]);
+    }
+    syncOptions();
+  }).catch(() => {});
+  for (const input of Object.values(options)) input.addEventListener('change', saveOptions);
 
   el.bestForm.addEventListener('submit', findBest);
   el.bestResult.addEventListener('click', event => {

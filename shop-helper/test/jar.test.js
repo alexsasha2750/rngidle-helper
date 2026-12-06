@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { jarInPage } from '../game-page.js';
-import { filterBadges, badgeIdFor, labelFor, TYPES } from '../popup-jar.js';
+import { filterBadges, badgeIdFor, labelFor, locateBadge, TYPES } from '../popup-jar.js';
 
 const DEFS = {
   A: { id: 'A', label: 'Alpha', emoji: '🅰️', ep: 10000 },
@@ -17,7 +17,7 @@ const DEFS = {
 const sum = ids => ids.reduce((t, id) => t + DEFS[id].ep, 0);
 
 // A fake game page: hashed script name, mangled exports, and the pieces the checker looks for.
-function page({ have = ['A', 'B'], ep = sum(have), extra = {}, unreadable = false } = {}) {
+function page({ have = ['A', 'B'], ep = sum(have), extra = {}, unreadable = false, analyse } = {}) {
   const entry = {
     q1: 1, q2: () => 'x',
     z: unreadable ? {} : { resolveBadge: id => DEFS[id] ?? null, fixedBadgeIds: () => Object.keys(DEFS) },
@@ -28,7 +28,7 @@ function page({ have = ['A', 'B'], ep = sum(have), extra = {}, unreadable = fals
   };
   globalThis.document = { scripts: [{ src: 'https://rngidle.fun/assets/index-Zz9_-Ab1.js' }] };
   globalThis.fetch = async () => ({ ok: true, text: async () => 'import("./analyse-number-Qw3_rT-x.js")' });
-  const analyseNumber = number => ({ number, ep, badges: have, trashestPenalty: 0 });
+  const analyseNumber = analyse ?? (number => ({ number, ep, badges: have, trashestPenalty: 0 }));
   globalThis.fakeImport = async url => (String(url).includes('/analyse-number-') ? { analyseNumber } : entry);
   const run = fn => (0, eval)(`(${String(fn).replaceAll('import(', 'globalThis.fakeImport(')})`);
   return { jar: (number, badge, negative = false) => run(jarInPage)('check', { number, badge, negative }), list: () => run(jarInPage)('list'), best: input => run(jarInPage)('best', input) };
@@ -198,4 +198,73 @@ test('the best jar finder ranks the badges the number can take by the EP they ad
   assert.equal(off.ok, false, 'no ranking when the game’s scoring cannot be repeated for the number');
   const negatives = await withNegatives().best({ number: '-12', cap: 6, negatives: true });
   assert.ok(negatives.rows.some(row => row.negative && row.id === 'NEG_TOP'));
+});
+
+const MORE = {
+  DECIMAL_WHOLE: { id: 'DECIMAL_WHOLE', label: 'Whole in Disguise', emoji: '🎭', ep: 1200 },
+  NOT_A_NUMBER: { id: 'NOT_A_NUMBER', label: 'Not a Number', emoji: '🚫', ep: 9e9 },
+  NOTHINGNESS: { id: 'NOTHINGNESS', label: 'Nothingness', emoji: '⚫', ep: 8e9 },
+  CONSTANT_TAU: { id: 'CONSTANT_TAU', label: 'Tau', emoji: '🥧', ep: 7e9 },
+  TWO_WAY: { id: 'TWO_WAY', label: 'Odd ↔ Pair', emoji: '↔️', ep: 6e9 },
+};
+const withMore = (options = {}) => page({
+  ...options,
+  extra: { z: { resolveBadge: id => DEFS[id] ?? MORE[id] ?? null, fixedBadgeIds: () => [...Object.keys(DEFS), ...Object.keys(MORE)], negativeVersionOf: () => null } },
+});
+
+test('Whole in Disguise scores the number with every decimal turned into 0', async () => {
+  // The game scores 12.000 (with its zeros) far higher than 12.345.
+  const analyse = number => (String(number) === '12.000' ? { number, ep: 5e10, badges: ['A'], trashestPenalty: 0 } : { number, ep: 13000, badges: ['A', 'B'], trashestPenalty: 0 });
+  const checked = await withMore({ analyse }).jar('12.345', 'DECIMAL_WHOLE');
+  assert.deepEqual([checked.reason, checked.after.ep, checked.becomes], ['', 5e10, '12.000']);
+  assert.equal((await withMore({ analyse }).jar('12', 'DECIMAL_WHOLE')).reason, 'needsDecimal');
+  const best = await withMore({ analyse }).best({ number: '12.345', cap: 6 });
+  assert.equal(best.rows[0].id, 'DECIMAL_WHOLE', 'it tops the list when the zeros are worth more than anything else');
+  assert.equal(best.rows[0].becomes, '12.000');
+  const lower = await withMore({ analyse: number => ({ number, ep: 13000, badges: ['A', 'B'], trashestPenalty: 0 }) }).best({ number: '12.345', cap: 6 });
+  assert.equal(lower.rows.some(row => row.id === 'DECIMAL_WHOLE'), false, 'not listed when zeroing the decimals would lose EP');
+  const unrepeatable = await withMore({ analyse: number => (String(number) === '12.000' ? { number, ep: 5e10, badges: ['A'], trashestPenalty: 0 } : { number, ep: 999, badges: ['A', 'B'], trashestPenalty: 0 }) }).best({ number: '12.345', cap: 6 });
+  assert.deepEqual([unrepeatable.ok, unrepeatable.exact, unrepeatable.rows.map(row => row.id)], [true, false, ['DECIMAL_WHOLE']], 'only Whole in Disguise can be ranked when the rest cannot be repeated');
+});
+
+test('constants, two-number badges, and NaN and Nothingness can be left out of the best jars', async () => {
+  const ids = result => result.rows.map(row => row.id);
+  const everything = ids(await withMore().best({ number: '12', cap: 6 }));
+  for (const id of ['NOT_A_NUMBER', 'NOTHINGNESS', 'CONSTANT_TAU', 'TWO_WAY']) assert.ok(everything.includes(id), id + ' is ranked by default');
+  const none = ids(await withMore().best({ number: '12', cap: 6, leaveOut: { constants: true, arrows: true, rare: true } }));
+  for (const id of ['NOT_A_NUMBER', 'NOTHINGNESS', 'CONSTANT_TAU', 'TWO_WAY']) assert.equal(none.includes(id), false, id + ' is left out');
+  const some = ids(await withMore().best({ number: '12', cap: 6, leaveOut: { rare: true } }));
+  assert.deepEqual(['NOT_A_NUMBER', 'NOTHINGNESS', 'CONSTANT_TAU', 'TWO_WAY'].map(id => some.includes(id)), [false, false, true, true], 'each option leaves out only its own badges');
+});
+
+function jars(body, status = 200) {
+  const text = globalThis.fetch;
+  globalThis.fetch = async url => (String(url).includes('/api/items/jars') ? { ok: status >= 200 && status < 300, status, json: async () => body } : text(url));
+}
+
+test('only jars I have ranks the badges on the player’s own jars', async () => {
+  // page() installs its own fetch, so the fake jar list goes in after it.
+  const ask = (response, status, options = { have: ['B'] }) => { const game = page(options); jars(response, status); return game.best({ number: '12', owned: true }); };
+  const reply = await ask({ jars: [{ id: 'j1', badge: 'C', rarity: 'common' }, { id: 'j2', badge: { id: 'C' } }, { id: 'j3', badge: 'A' }, { id: 'j4', badge: null }] });
+  assert.equal(reply.ok, true);
+  assert.deepEqual(reply.rows.map(row => [row.id, row.count, row.gain, row.concrete]), [['A', 1, 10000, true], ['C', 2, 2000, true]], 'best first, with how many jars hold each badge');
+  assert.equal(reply.jars, 4);
+  assert.deepEqual((await ask([{ badge: 'A' }])).rows.map(row => row.id), ['A'], 'a plain list works too');
+  const out = await ask({ error: 'Sign in to use the shop.' }, 401);
+  assert.deepEqual([out.ok, /Sign in/.test(out.error)], [false, true]);
+  assert.deepEqual((await ask({ jars: [] })).rows, [], 'no jars, nothing to rank');
+});
+
+test('a jar the player owns is found again in the badge list', () => {
+  const list = [
+    { id: 'A', label: 'Alpha', group: 'other' },
+    { id: 'IMAGINARY_X', label: 'Imaginary X', group: 'imaginary' },
+    { id: 'DECIMAL_CROSS_BRIDGE_ASCENT_{a}_{b}', label: 'Ascending · {a}↔{b}', group: 'decimal', params: [{ key: 'a' }, { key: 'b' }] },
+  ];
+  assert.deepEqual(locateBadge(list, 'A'), { badge: list[0], values: {}, negative: false, type: 'complex', part: 0 });
+  assert.deepEqual(locateBadge(list, 'DECIMAL_CROSS_BRIDGE_ASCENT_2_5').values, { a: 2, b: 5 });
+  assert.equal(locateBadge(list, 'NEG_A').negative, true);
+  const quaternion = locateBadge(list, 'HCOMPLEX_2_1_IMAGINARY_X');
+  assert.deepEqual([quaternion.badge.id, quaternion.type, quaternion.part], ['IMAGINARY_X', 'quaternion', 1]);
+  assert.equal(locateBadge(list, 'UNKNOWN'), null);
 });
