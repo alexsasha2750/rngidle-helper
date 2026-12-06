@@ -77,22 +77,22 @@
   "bestOwnedSummary": "Looked through {jars} of your jars.",
   "bestOwnedNone": "None of your jars would add EP to this number.",
   "bestCount": "× {count}",
-  "bestRadius": "Digits that may change",
-  "bestRadius1": "1 digit (fast)",
-  "bestRadius2": "Up to 2 digits",
-  "bestRadius3": "Up to 3 digits (slow)",
-  "bestRadiusHelp": "A jar rewrites your number until it has the badge. This is how many digits the finder may change to look for the best result. Bigger rewrites, like all of pi’s digits, are not predicted.",
+  "bestRadius": "Changes allowed",
+  "bestRadius1": "1 change (fast)",
+  "bestRadius2": "Up to 2 changes",
+  "bestRadius3": "Up to 3 changes (slow)",
+  "bestRadiusHelp": "A jar changes your number as little as it can: adding, removing or changing a digit is one change. This is how many of those the finder may try, on top of cutting digits off. Powers and magnitudes become the nearest number that has the badge. Bigger rewrites, like all of pi’s digits, are not predicted.",
   "jarResult": "Number after the jar",
   "jarWas": "was {number}",
   "jarChanges": {
-    "one": "1 digit changes: {from} → {to}",
-    "other": "{count} digits change: {from} → {to}"
+    "one": "1 change: {from} → {to}",
+    "other": "{count} changes: {from} → {to}"
   },
   "jarUnknown": "This badge needs a bigger rewrite than the checker can predict, so the number after the jar is unknown.",
   "jarSlow": "The search ran out of time, so a better result may exist.",
   "bestEdits": {
-    "one": "1 digit changed",
-    "other": "{count} digits changed"
+    "one": "1 change",
+    "other": "{count} changes"
   },
   "bestMore": "+{count} more",
   "bestSlow": "The search ran out of time, so some results may be missing. Try fewer digits.",

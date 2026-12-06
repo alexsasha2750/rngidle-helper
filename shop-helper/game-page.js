@@ -256,74 +256,188 @@ export async function jarInPage(op, input = {}) {
       return '';
     };
 
-    // A jar does not just add a badge: the game's release screen shows the number before and after, so
-    // the number is rewritten until it has the badge. The server picks the rewrite and cannot be asked,
-    // so this finds the numbers that differ in the fewest digits (signs and the point stay put) and
-    // lets the game's own scoring say which badges each one has. Rewrites too big to find that way
-    // (constants, exact numbers) come back as unknown instead of as a guess.
-    const BUDGET_MS = 10000;
+    // Every action on the number costs 1: removing a digit, adding one, or changing one. The jar picks the
+    // rewrite with the fewest actions, and mostly by removing; among equals this prefers changes further
+    // to the right, then the number nearest the original. Powers and magnitudes are different: the jar makes
+    // the NEAREST number that has the badge, so those are found by walking outwards from the original.
+    // A rewrite too big for either search comes back as unknown, never as a guess.
+    const BUDGET_MS = 5000;
+    const SCAN_MS = 2500;
+    const SCAN_REACH = 600;
+    const NEAREST = /POWER|MAGNITUDE/;
+    const isNearest = id => NEAREST.test(id) || /magnitude|power/i.test(get(id)?.label ?? '');
     const pause = () => new Promise(resolve => setTimeout(resolve, 0));
+    const better = (a, b) => {
+      if (!b) return true;
+      for (const key of ['edits', 'soft', 'rank', 'dist']) if (a[key] !== b[key]) return a[key] < b[key];
+      return a.ep > b.ep;
+    };
     const search = async (s, radius, wanted) => {
       const started = Date.now();
       const found = new Map();
       let complete = true;
-      const consider = (candidate, edits) => {
-        let analysis;
-        try { analysis = analyseNumber(candidate); } catch { return; }
-        const ep = Number(analysis?.ep);
-        if (!Array.isArray(analysis?.badges) || !Number.isFinite(ep)) return;
-        const number = String(analysis.number ?? candidate);
-        for (const raw of analysis.badges) {
-          const id = String(raw);
+      const budget = wanted ? 2500 : BUDGET_MS;
+      // A power or magnitude is found by the nearest-number walk below, so the digit search is skipped for it.
+      const onlyNearest = !!wanted && [...wanted].every(id => isNearest(id));
+      const plain = /^([-−+]?)(\d+)(?:\.(\d+))?$/.exec(s.shown.replace(/\s+/g, ''));
+      const asValue = text => Number(text.replace('−', '-'));
+      const startValue = plain ? asValue(s.shown) : 0;
+      const evaluate = candidate => {
+        try {
+          const analysis = analyseNumber(candidate);
+          const ep = Number(analysis?.ep);
+          return Array.isArray(analysis?.badges) && Number.isFinite(ep) ? { number: String(analysis.number ?? candidate), ep, badges: analysis.badges.map(String) } : null;
+        } catch { return null; }
+      };
+      const commonStart = text => { let at = 0; while (at < text.length && text[at] === s.shown[at]) at++; return at; };
+      const consider = (candidate, edits, soft) => {
+        const result = evaluate(candidate);
+        if (!result) return;
+        const rank = -commonStart(candidate);
+        const dist = plain ? Math.abs(asValue(candidate) - startValue) : 0;
+        for (const id of result.badges) {
           if (s.have.has(id) || (wanted && !wanted.has(id))) continue;
-          const now = found.get(id);
-          if (!now || edits < now.edits || (edits === now.edits && ep > now.ep)) found.set(id, { number, ep, edits });
+          const entry = { number: result.number, ep: result.ep, edits, soft, rank, dist };
+          if (better(entry, found.get(id))) found.set(id, entry);
         }
       };
       // Whole in Disguise: every fractional digit becomes zero, however many there are.
-      if (s.kind.decimal) {
+      if (plain && s.kind.decimal) {
         const zeroed = s.shown.replace(/(\d)\.(\d+)/g, (_, whole, digits) => `${whole}.${'0'.repeat(digits.length)}`);
-        if (zeroed !== s.shown) consider(zeroed, [...s.shown].filter((ch, i) => ch !== zeroed[i]).length);
+        const changed = [...s.shown].filter((ch, i) => ch !== zeroed[i]).length;
+        if (changed) consider(zeroed, changed, changed);
       }
-      // Cost is the number of changes: each swapped digit, and each cut (the whole part cut to its first
-      // digits; the decimals cut to two, the usual, or to one or three at a double cost). Jars cut numbers this way: "single digit"
-      // turns 573951.678 into 5.678, and decimal jars keep at most two decimals.
       const seen = new Set([s.shown]);
-      const buckets = [[s.shown]];
-      const add = (candidate, cost) => {
-        if (seen.has(candidate) || /^[-−+]?0\d/.test(candidate)) return;
-        seen.add(candidate);
-        (buckets[cost] ??= []).push(candidate);
-        consider(candidate, cost);
+      const buckets = [[{ text: s.shown, soft: 0 }]];
+      const valid = text => (plain ? /^[-−+]?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(text) : !/^[-−+]?0\d/.test(text));
+      const add = (text, cost, soft) => {
+        if (seen.has(text) || !valid(text)) return;
+        seen.add(text);
+        (buckets[cost] ??= []).push({ text, soft });
+        consider(text, cost, soft);
       };
-      const plain = /^([-−+]?)(\d+)(?:\.(\d+))?$/.exec(s.shown.replace(/\s+/g, ''));
-      if (plain) {
-        const [, sign, whole, decimals = ''] = plain;
-        const wholes = [{ text: whole, cost: 0 }];
-        for (let keep = 1; keep < whole.length; keep++) wholes.push({ text: whole.slice(0, keep), cost: 1 });
-        const decs = [{ text: decimals, cost: 0 }];
-        for (let keep = 1; keep < Math.min(4, decimals.length); keep++) decs.push({ text: decimals.slice(0, keep), cost: keep === 2 ? 1 : 2 });
-        for (const w of wholes) for (const d of decs) {
-          const cost = w.cost + d.cost;
-          if (cost > 0 && cost <= radius) add(sign + w.text + (d.text ? '.' + d.text : ''), cost);
+      function* neighbours(text, op) {
+        for (let i = 0; i < text.length; i++) {
+          if (op === 'ins') {
+            for (let digit = 0; digit <= 9; digit++) yield text.slice(0, i) + digit + text.slice(i);
+          } else if (/\d/.test(text[i])) {
+            if (op === 'del') yield text.slice(0, i) + text.slice(i + 1);
+            else for (let digit = 0; digit <= 9; digit++) if (String(digit) !== text[i]) yield text.slice(0, i) + digit + text.slice(i + 1);
+          }
         }
+        if (op === 'ins') for (let digit = 0; digit <= 9; digit++) yield text + digit;
       }
       let calls = 0;
-      outer: for (let cost = 0; cost < radius; cost++) {
-        for (const base of buckets[cost] ?? []) {
-          for (let spot = 0; spot < base.length; spot++) {
-            if (!/\d/.test(base[spot])) continue;
-            for (let digit = 0; digit <= 9; digit++) {
-              if (String(digit) === base[spot]) continue;
-              add(base.slice(0, spot) + digit + base.slice(spot + 1), cost + 1);
-              if (++calls % 200 === 0) {
-                await pause();
-                if (Date.now() - started > BUDGET_MS) { complete = false; break outer; }
-              }
+      const timeUp = async limit => {
+        if (++calls % 200) return false;
+        await pause();
+        return Date.now() - started > limit;
+      };
+      // Longer cuts: any digits of one part left out (when it is short enough to try them all), or the end of
+      // each part cut off. "Single digit" turns 573951.678 into 5.678 this way.
+      const deep = [];
+      if (plain) {
+        const [, sign, whole, decimals = ''] = plain;
+        const keeps = (digits, prefixOnly) => {
+          const out = new Set();
+          for (let keep = 1; keep < digits.length; keep++) out.add(digits.slice(0, keep));
+          if (!prefixOnly && digits.length <= 9) {
+            for (let mask = 1; mask < (1 << digits.length) - 1; mask++) {
+              let text = '';
+              for (let i = 0; i < digits.length; i++) if (mask & (1 << i)) text += digits[i];
+              out.add(text);
+            }
+          }
+          return [...out];
+        };
+        const pairs = [];
+        for (const w of keeps(whole, false)) pairs.push([w, decimals]);
+        if (decimals) for (const d of keeps(decimals, false)) pairs.push([whole, d]);
+        if (decimals) for (const w of keeps(whole, true)) for (const d of keeps(decimals, true)) pairs.push([w, d]);
+        for (const [w, d] of pairs) {
+          const cost = whole.length - w.length + decimals.length - d.length;
+          const text = sign + w + (d ? '.' + d : '');
+          if (cost > 0 && !seen.has(text) && valid(text)) { deep.push({ text, cost }); add(text, cost, 0); }
+        }
+      }
+      outer: for (let level = 1; level <= (onlyNearest ? 0 : radius); level++) {
+        for (const op of plain ? ['del', 'sub', 'ins'] : ['sub']) {
+          for (const { text, soft } of buckets[level - 1] ?? []) {
+            for (const next of neighbours(text, op)) {
+              add(next, level, soft + (op === 'del' ? 0 : 1));
+              if (await timeUp(budget)) { complete = false; break outer; }
             }
           }
         }
-        if (wanted && [...wanted].every(id => (found.get(id)?.edits ?? Infinity) <= cost + 1)) break;
+        if (wanted && [...wanted].every(id => (found.get(id)?.edits ?? Infinity) <= level)) break;
+      }
+      // A longer cut, then one more change on top of it.
+      if (complete && !onlyNearest && !(wanted && [...wanted].every(id => (found.get(id)?.edits ?? Infinity) <= radius))) {
+        deepLoop: for (const { text, cost } of deep) {
+          if (cost < radius) continue;
+          for (const op of ['del', 'sub']) {
+            for (const next of neighbours(text, op)) {
+              add(next, cost + 1, op === 'del' ? 0 : 1);
+              if (await timeUp(budget)) { complete = false; break deepLoop; }
+            }
+          }
+        }
+      }
+      // Powers and magnitudes: the nearest number that has the badge, by walking out from the original.
+      if (plain && (!wanted || [...wanted].some(id => isNearest(id)))) {
+        const [, sign, whole, decimals = ''] = plain;
+        const scanStarted = Date.now();
+        const nearest = new Map();
+        const differs = text => [...text].reduce((count, ch, i) => count + (ch === s.shown[i] ? 0 : 1), 0) + Math.abs(text.length - s.shown.length);
+        const wholeValue = Number(whole);
+        const decimalValue = decimals.length && decimals.length <= 15 ? Number(decimals) : null;
+        const visit = (text, forDecimal, gap) => {
+          const result = evaluate(text);
+          if (!result) return;
+          for (const id of result.badges) {
+            if (!isNearest(id) || s.have.has(id) || (wanted && !wanted.has(id)) || (nearest.get(id)?.gap ?? Infinity) <= gap) continue;
+            const badge = get(id);
+            if (!badge || isDecimalBadge(badge) !== forDecimal) continue;
+            const edits = differs(text);
+            nearest.set(id, { number: result.number, ep: result.ep, edits, soft: edits, rank: 0, dist: 0, gap });
+          }
+        };
+        // Numbers near a value that are powers or triangular: a handful of candidates cover the far ones.
+        const around = value => {
+          const out = new Set();
+          if (value > 0) {
+            for (let k = 2; k <= 20; k++) {
+              const root = Math.round(value ** (1 / k));
+              for (const r of [root - 1, root, root + 1]) if (r >= 0) out.add(r ** k);
+            }
+            for (const base of [2, 3, 5, 6, 7, 10, 11, 12, 13]) {
+              const e = Math.round(Math.log(value) / Math.log(base));
+              for (const x of [e - 1, e, e + 1]) if (x >= 0) out.add(base ** x);
+            }
+            const m = Math.round((Math.sqrt(8 * value + 1) - 1) / 2);
+            for (const x of [m - 1, m, m + 1]) if (x >= 0) out.add(x * (x + 1) / 2);
+          }
+          return [...out].filter(v => Number.isSafeInteger(v) && v >= 0);
+        };
+        if (whole.length <= 15) for (const v of around(wholeValue)) if (v !== wholeValue) visit(sign + String(v) + (decimals ? '.' + decimals : ''), false, Math.abs(v - wholeValue));
+        if (decimalValue !== null) for (const v of around(decimalValue)) if (v !== decimalValue && v < 10 ** decimals.length) visit(`${sign}${whole}.${String(v).padStart(decimals.length, '0')}`, true, Math.abs(v - decimalValue));
+        for (let offset = 1; offset <= SCAN_REACH; offset++) {
+          if (whole.length <= 15) {
+            visit(sign + String(wholeValue + offset) + (decimals ? '.' + decimals : ''), false, offset);
+            if (wholeValue - offset >= 0) visit(sign + String(wholeValue - offset) + (decimals ? '.' + decimals : ''), false, offset);
+          }
+          if (decimalValue !== null) {
+            const top = 10 ** decimals.length;
+            if (decimalValue + offset < top) visit(`${sign}${whole}.${String(decimalValue + offset).padStart(decimals.length, '0')}`, true, offset);
+            if (decimalValue - offset >= 0) visit(`${sign}${whole}.${String(decimalValue - offset).padStart(decimals.length, '0')}`, true, offset);
+          }
+          if (offset % 25 === 0) {
+            await pause();
+            if (Date.now() - scanStarted > SCAN_MS) { complete = false; break; }
+          }
+        }
+        for (const id of [...found.keys()]) if (isNearest(id)) found.delete(id);
+        for (const [id, entry] of nearest) found.set(id, entry);
       }
       return { found, complete };
     };

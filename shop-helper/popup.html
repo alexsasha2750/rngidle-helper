@@ -600,15 +600,15 @@
                           <option value="other" data-i18n="checker.jarGroupOther">Other</option>
                         </select>
                       </label>
-                      <label class="field-label"><span data-i18n="checker.bestRadius">Digits that may change</span>
+                      <label class="field-label"><span data-i18n="checker.bestRadius">Changes allowed</span>
                         <select id="best-radius">
-                          <option value="1" data-i18n="checker.bestRadius1">1 digit (fast)</option>
-                          <option value="2" selected data-i18n="checker.bestRadius2">Up to 2 digits</option>
-                          <option value="3" data-i18n="checker.bestRadius3">Up to 3 digits (slow)</option>
+                          <option value="1" data-i18n="checker.bestRadius1">1 change (fast)</option>
+                          <option value="2" selected data-i18n="checker.bestRadius2">Up to 2 changes</option>
+                          <option value="3" data-i18n="checker.bestRadius3">Up to 3 changes (slow)</option>
                         </select>
                       </label>
                     </div>
-                    <p class="fine-print" data-i18n="checker.bestRadiusHelp">A jar rewrites your number until it has the badge. This is how many digits the finder may change to look for the best result. Bigger rewrites, like all of pi’s digits, are not predicted.</p>
+                    <p class="fine-print" data-i18n="checker.bestRadiusHelp">A jar changes your number as little as it can: adding, removing or changing a digit is one change. This is how many of those the finder may try, on top of cutting digits off. Powers and magnitudes become the nearest number that has the badge. Bigger rewrites, like all of pi’s digits, are not predicted.</p>
                     <fieldset class="best-leave" id="best-leave">
                       <legend data-i18n="checker.bestLeaveTitle">Leave out rare badges</legend>
                       <label class="filter-option" for="best-leave-constants">

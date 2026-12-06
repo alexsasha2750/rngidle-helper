@@ -182,6 +182,9 @@ const MORE = {
   CONSTANT_TAU: { id: 'CONSTANT_TAU', label: 'Tau', emoji: '🥧', ep: 7e9 },
   TWO_WAY: { id: 'TWO_WAY', label: 'Odd ↔ Pair', emoji: '↔️', ep: 6e9 },
   NEG_TOP: DEFS.NEG_TOP,
+  DEC_POWER_OF_THREE: { id: 'DEC_POWER_OF_THREE', label: 'Decimal Power of Three', emoji: '🔺', ep: 1e7 },
+  POWER_OF_THREE: { id: 'POWER_OF_THREE', label: 'Power of Three', emoji: '🔺', ep: 1e7 },
+  RIGHT: { id: 'RIGHT', label: 'Right Side', emoji: '➡️', ep: 1e3 },
   ONE_DIGIT: { id: 'ONE_DIGIT', label: 'Single Digit', emoji: '1️⃣', ep: 1e8 },
   DEC_PALINDROME: { id: 'DEC_PALINDROME', label: 'Decimal Palindrome', emoji: '🪞', ep: 1e7 },
 };
@@ -197,6 +200,11 @@ const WORLD = {
   '5.678': { ep: 3e9, badges: ['A', 'ONE_DIGIT'] },
   '275391.22': { ep: 4e9, badges: ['A', 'DEC_PALINDROME'] },
   '275391.2': { ep: 2e3, badges: ['A', 'DEC_PALINDROME'] },
+  '7.14259': { ep: 4e9, badges: ['A', 'DEC_POWER_OF_THREE'] },
+  '7.14959': { ep: 9e9, badges: ['A', 'DEC_POWER_OF_THREE'] },
+  '9.14159': { ep: 5e9, badges: ['A', 'POWER_OF_THREE'] },
+  '2.14159': { ep: 9e3, badges: ['A', 'RIGHT'] },
+  '7.14158': { ep: 2e3, badges: ['A', 'RIGHT'] },
   '-12': { ep: 1e3, badges: ['B'] },
   '-13': { ep: 5e6, badges: ['B', 'NEG_TOP'] },
 };
@@ -284,7 +292,20 @@ test('only jars I have ranks the numbers the player’s own jars would make', as
 
 test('a jar can cut the whole part or the decimals as well as swap digits', async () => {
   const single = await world().jar('573951.678', 'ONE_DIGIT');
-  assert.deepEqual(single.after, { ep: 3e9, rarity: 'rare', number: '5.678', edits: 1 }, 'Single Digit keeps the first digit of the whole part');
+  assert.deepEqual(single.after, { ep: 3e9, rarity: 'rare', number: '5.678', edits: 5 }, 'Single Digit removes five digits and keeps the first');
   const palindrome = await world().jar('275391.2481032', 'DEC_PALINDROME');
-  assert.deepEqual([palindrome.after.number, palindrome.after.ep, palindrome.after.edits], ['275391.22', 4e9, 2], 'decimals are cut to two, then made a palindrome');
+  assert.deepEqual([palindrome.after.number, palindrome.after.ep, palindrome.after.edits], ['275391.22', 4e9, 5], 'five digits removed from the decimals leaves a palindrome, which beats a one-digit decimal that needs six');
+});
+
+test('a power or magnitude becomes the NEAREST number that has it, not the one with the most EP', async () => {
+  // 7.14959 is also a decimal power of three and worth more, but 7.14259 is nearer to 7.14159.
+  const decimal = await world().jar('7.14159', 'DEC_POWER_OF_THREE');
+  assert.deepEqual([decimal.after.number, decimal.after.ep], ['7.14259', 4e9]);
+  const whole = await world().jar('7.14159', 'POWER_OF_THREE');
+  assert.deepEqual([whole.after.number, whole.after.ep], ['9.14159', 5e9], 'the whole part moves to the nearest power');
+});
+
+test('with equal actions, a jar prefers the change furthest to the right, even when another is worth more', async () => {
+  const reply = await world().jar('7.14159', 'RIGHT');
+  assert.deepEqual([reply.after.number, reply.after.ep, reply.after.edits], ['7.14158', 2e3, 1]);
 });
