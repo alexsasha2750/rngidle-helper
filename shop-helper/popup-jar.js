@@ -1,22 +1,35 @@
-// The Jar checker in the Checker tab: pick a number and the badge a Full Soul Jar holds, and see whether
-// the jar could give it and what the number would score with it. The game's own engine does the
-// work (in the game tab, through the background worker); this only shows the answer.
+// The jar tools in the Checker tab. A Full Soul Jar gives one badge to the number you roll. Two screens:
+//
+//   Jar       type a number, pick the badge on the jar, check: shows the EP the number would have with it.
+//   Best jar  type a number and see which badges would earn it the most EP, best first.
+//
+// The game's own engine does the work (in the game tab, through the background worker); this only
+// shows the answer.
 //
 // A badge in the list is either plain or a pattern whose id and label hold {a}, {b} or {n}: the numbers
 // in "Ascending Across the Point · 2↔3" or "Decimal Prime Number · 5 places". The player chooses those
-// numbers below the list. Imaginary badges can also be the quaternion, octonion or sedenion version.
+// numbers below the list. Imaginary badges can also be the quaternion, octonion or sedenion version, and
+// a badge with a negative version can be taken as that version.
 import { make, send } from './popup-format.js';
-import { rarityPill } from './popup-rarity.js';
+import { formatCompactEP } from './ep-format.js';
+import { normalizeRarity, rarityPill, setRarity } from './popup-rarity.js';
 
 const t = (key, params) => globalThis.shopHelperI18n?.t(key, params) ?? key;
 const $ = id => globalThis.document?.getElementById(id) ?? null;
 const el = {
-  form: $('jar-form'), number: $('jar-number'), search: $('jar-search'), group: $('jar-group'), picked: $('jar-picked'),
+  form: $('jar-form'), number: $('jar-number'), search: $('jar-search'), group: $('jar-group'),
+  picker: $('jar-picker'), chosen: $('jar-chosen'), chosenName: $('jar-chosen-name'), chosenEp: $('jar-chosen-ep'), change: $('jar-change'),
+  negative: $('jar-negative'), negativeField: $('jar-negative-field'),
   params: $('jar-params'), imag: $('jar-imag'), type: $('jar-type'), part: $('jar-part'), partField: $('jar-part-field'),
   list: $('jar-list'), count: $('jar-count'), empty: $('jar-list-empty'), button: $('jar-button'), result: $('jar-result'),
+  bestForm: $('best-form'), bestNumber: $('best-number'), bestGroup: $('best-group'), bestCap: $('best-cap'),
+  bestNegative: $('best-negative'), bestButton: $('best-button'), bestResult: $('best-result'),
 };
 const MAX_SHOWN = 40;
 const grouped = value => Number(value).toLocaleString('en-US', { maximumFractionDigits: 0 });
+// Whole numbers while they are short; the very big ones in scientific form.
+const full = value => (Math.abs(Number(value)) >= 1e21 ? Number(value).toExponential(3) : grouped(value));
+const short = value => formatCompactEP(value);
 
 // Number types an imaginary badge can belong to: the game's hypercomplex levels and their parts.
 export const TYPES = { complex: null, quaternion: { level: 2, parts: 3 }, octonion: { level: 3, parts: 7 }, sedenion: { level: 4, parts: 15 } };
@@ -47,11 +60,14 @@ let chosen = null;
 let values = {};
 
 const defaults = badge => Object.fromEntries((badge.params ?? []).map(param => [param.key, param.value]));
+const negativeChosen = () => !!chosen?.negative && !!el.negative?.checked;
 
-function renderPicked() {
-  el.picked.textContent = chosen
-    ? t('checker.jarPicked', { badge: `${chosen.emoji} ${labelFor(chosen, values)}`.trim() })
-    : t('checker.jarNonePicked');
+function renderChosen() {
+  el.picker.hidden = !!chosen;
+  el.chosen.hidden = !chosen;
+  if (!chosen) return;
+  el.chosenName.textContent = `${chosen.emoji} ${labelFor(chosen, values)}`.trim();
+  el.chosenEp.textContent = t('checker.jarBadgeEp', { ep: grouped(chosen.ep) });
 }
 
 function renderList() {
@@ -65,7 +81,7 @@ function renderList() {
     pick.type = 'button';
     pick.dataset.id = badge.id;
     pick.setAttribute('aria-pressed', String(chosen?.id === badge.id));
-    pick.append(make('span', 'jar-pick-name', `${badge.emoji} ${labelFor(badge, defaults(badge))}`.trim()), make('span', 'jar-pick-ep', t('checker.jarBadgeEp', { ep: grouped(badge.ep) })));
+    pick.append(make('span', 'jar-pick-name', `${badge.emoji} ${labelFor(badge, defaults(badge))}`.trim()), make('span', 'jar-pick-ep', t('checker.jarBadgeEp', { ep: short(badge.ep) })));
     item.append(pick);
     el.list.append(item);
   }
@@ -73,7 +89,7 @@ function renderList() {
 
 const PARAM_LABELS = { a: 'checker.jarParamA', b: 'checker.jarParamB', n: 'checker.jarParamN' };
 
-// The number boxes for a badge that takes numbers, and the type choice for an imaginary one.
+// The number boxes for a badge that takes numbers, the negative choice, and the type choice for an imaginary one.
 function renderOptions() {
   el.params.replaceChildren();
   el.params.hidden = !chosen?.params?.length;
@@ -86,6 +102,8 @@ function renderOptions() {
     label.append(make('span', '', t(PARAM_LABELS[param.key])), input);
     el.params.append(label);
   }
+  el.negativeField.hidden = !chosen?.negative;
+  if (!chosen?.negative) el.negative.checked = false;
   el.imag.hidden = chosen?.group !== 'imaginary';
   const type = TYPES[el.type.value];
   el.partField.hidden = !type;
@@ -95,64 +113,82 @@ function renderOptions() {
   }
 }
 
-function pickBadge(next) {
+function pickBadge(next, { negative = false } = {}) {
   chosen = next;
   values = next ? defaults(next) : {};
-  renderPicked();
+  if (el.negative) el.negative.checked = negative && !!next?.negative;
   renderOptions();
+  renderChosen();
   renderList();
 }
 
-// The result sits below the badge list, which can be taller than the window: bring it into view.
-function reveal() {
-  el.result.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+// The result sits below the form, which can be taller than the window: bring it into view.
+function reveal(target) {
+  target.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
 }
 
-function message(className, text) {
-  el.result.replaceChildren(make('p', className, text));
-  reveal();
+function message(target, className, text) {
+  target.replaceChildren(make('p', className, text));
+  reveal(target);
 }
 
 async function loadBadges() {
   if (badges.length || loading) return;
   loading = true;
-  message('checker-loading', t('checker.jarBadgesLoading'));
+  el.count.textContent = t('checker.jarBadgesLoading');
   const reply = await send({ type: 'JAR_BADGES' });
   loading = false;
+  el.count.textContent = '';
   if (reply.ok && Array.isArray(reply.badges) && reply.badges.length) {
     badges = reply.badges;
-    el.result.replaceChildren();
   } else {
-    message('checker-error', t('checker.jarBadgesFailed', { error: reply.error || '' }));
+    message(el.result, 'checker-error', t('checker.jarBadgesFailed', { error: reply.error || '' }));
   }
   renderList();
 }
 
-function block(label, ep, rarity, extra) {
-  const box = make('div', 'jar-block');
-  const number = make('strong', 'jar-ep', t('checker.jarEpValue', { ep: grouped(ep) }));
-  box.append(make('span', 'checker-result-label', label), number);
-  if (rarity) box.append(rarityPill(rarity, { small: true }));
-  if (extra) box.append(make('span', 'jar-gain', extra));
-  return box;
+// The big summary card shared by both screens: the number, and the EP it would have.
+function summaryCard({ number, rarity, label, ep, gain }) {
+  const card = make('div', 'checker-summary jar-summary');
+  const numberBlock = make('div', 'checker-number-block');
+  numberBlock.append(make('span', 'checker-result-label', t('checker.jarNumber')));
+  const row = make('div', 'checker-number-row');
+  const tier = normalizeRarity(rarity);
+  setRarity(row.appendChild(make('strong', 'checker-number', String(number))), tier);
+  if (tier) row.append(rarityPill(tier));
+  numberBlock.append(row);
+  const scoreBlock = make('div', 'checker-score-block');
+  scoreBlock.append(make('span', 'checker-score-label', label), make('strong', 'checker-score', t('checker.jarEpValue', { ep: full(ep) })), make('span', 'checker-score-compact', `≈ ${short(ep)} EP`));
+  if (gain) scoreBlock.append(make('span', 'jar-gain', gain));
+  card.append(numberBlock, scoreBlock);
+  return card;
 }
 
-export function render(result) {
+export function render(result, target = el.result) {
   const out = make('div', 'jar-answer');
   const holds = !result.reason;
+  const withJar = holds && result.after;
+  const gain = withJar ? result.after.ep - result.ep : 0;
+  out.append(summaryCard({
+    number: result.number,
+    rarity: withJar ? result.after.rarity : result.rarity,
+    label: withJar ? t('checker.jarAfter') : t('checker.jarNow'),
+    ep: withJar ? result.after.ep : result.ep,
+    gain: withJar ? (gain > 0 ? t('checker.jarGain', { gain: short(gain) }) : t('checker.jarSame')) : '',
+  }));
   const verdict = make('p', holds ? 'jar-verdict is-good' : 'jar-verdict is-bad',
     holds ? t('checker.jarCan', { number: result.number }) : t(`checker.jar${result.reason[0].toUpperCase()}${result.reason.slice(1)}`, { number: result.number }));
-  out.append(make('p', 'jar-for', t('checker.jarFor', { number: result.number })), make('p', 'jar-badge', `${result.badge.emoji} ${result.badge.label}`.trim()), verdict);
-  const blocks = make('div', 'jar-blocks');
-  blocks.append(block(t('checker.jarNow'), result.ep, result.rarity));
-  if (holds && result.after) {
-    const gain = result.after.ep - result.ep;
-    blocks.append(block(t('checker.jarAfter'), result.after.ep, result.after.rarity, gain > 0 ? t('checker.jarGain', { gain: grouped(gain) }) : t('checker.jarSame')));
+  const detail = make('div', 'jar-detail');
+  detail.append(make('p', 'jar-badge', `${result.badge.emoji} ${result.badge.label}`.trim()), verdict);
+  if (withJar) {
+    const before = make('p', 'jar-before');
+    before.append(make('span', 'checker-result-label', t('checker.jarNow')), make('strong', '', t('checker.jarEpValue', { ep: full(result.ep) })));
+    detail.append(before);
   }
-  out.append(blocks);
-  if (holds && !result.after) out.append(make('p', 'fine-print', t('checker.jarNoEstimate')));
-  el.result.replaceChildren(out);
-  reveal();
+  if (holds && !result.after) detail.append(make('p', 'fine-print', t('checker.jarNoEstimate')));
+  out.append(detail);
+  target.replaceChildren(out);
+  reveal(target);
 }
 
 // The numbers the player typed, or an error saying what range is allowed.
@@ -165,21 +201,85 @@ function readValues() {
 }
 
 async function check(event) {
-  event.preventDefault();
+  event?.preventDefault();
   const number = el.number.value.trim();
-  if (!number) { message('checker-error', t('checker.jarNeedNumber')); el.number.focus(); return; }
-  if (!chosen) { message('checker-error', t('checker.jarNeedBadge')); el.search.focus(); return; }
+  if (!number) { message(el.result, 'checker-error', t('checker.jarNeedNumber')); el.number.focus(); return; }
+  if (!chosen) { message(el.result, 'checker-error', t('checker.jarNeedBadge')); el.search.focus(); return; }
   const problem = readValues();
-  if (problem) { message('checker-error', problem); return; }
+  if (problem) { message(el.result, 'checker-error', problem); return; }
   const part = Number(el.part.value);
   const hyper = chosen.group === 'imaginary' ? TYPES[el.type.value] : null;
-  if (hyper && !(Number.isInteger(part) && part >= 0 && part <= hyper.parts)) { message('checker-error', t('checker.jarRange', { min: 0, max: hyper.parts })); return; }
+  if (hyper && !(Number.isInteger(part) && part >= 0 && part <= hyper.parts)) { message(el.result, 'checker-error', t('checker.jarRange', { min: 0, max: hyper.parts })); return; }
   el.button.disabled = true;
-  message('checker-loading', t('checker.jarChecking'));
-  const reply = await send({ type: 'CHECK_JAR', number, badge: badgeIdFor(chosen, values, el.type.value, part) });
+  message(el.result, 'checker-loading', t('checker.jarChecking'));
+  const reply = await send({ type: 'CHECK_JAR', number, badge: badgeIdFor(chosen, values, el.type.value, part), negative: negativeChosen() });
   el.button.disabled = false;
   if (reply.ok && reply.result) render(reply.result);
-  else message('checker-error', reply.error || 'Could not check that.');
+  else message(el.result, 'checker-error', reply.error || t('checker.jarFailed'));
+}
+
+// ----- Best jar -----
+
+export function renderBest(result, target = el.bestResult) {
+  const out = make('div', 'jar-answer');
+  out.append(summaryCard({ number: result.number, rarity: result.rarity, label: t('checker.jarNow'), ep: result.ep }));
+  if (!result.rows.length) {
+    out.append(make('p', 'fine-print', t('checker.bestNone')));
+    target.replaceChildren(out);
+    reveal(target);
+    return;
+  }
+  out.append(make('p', 'best-intro', t('checker.bestIntro', { count: result.rows.length })));
+  const list = make('ol', 'best-list');
+  result.rows.forEach((row, index) => {
+    const item = make('li');
+    const pick = make('button', 'best-row');
+    pick.type = 'button';
+    pick.dataset.index = String(index);
+    pick.title = t('checker.bestOpen');
+    const head = make('span', 'best-head');
+    head.append(make('span', 'best-rank', String(index + 1)), make('span', 'best-name', `${row.emoji} ${row.label}`.trim()));
+    const figures = make('span', 'best-figures');
+    figures.append(make('strong', 'best-gain', `+${short(row.gain)} EP`), make('span', 'best-after', t('checker.bestAfter', { ep: short(row.after) })));
+    const tier = normalizeRarity(row.rarity);
+    if (tier) figures.append(rarityPill(tier, { small: true }));
+    pick.append(head, figures);
+    item.append(pick);
+    list.append(item);
+  });
+  out.append(list, make('p', 'fine-print', t('checker.bestLooked', { count: grouped(result.looked) })));
+  target.replaceChildren(out);
+  reveal(target);
+}
+
+let bestRows = [];
+
+async function findBest(event) {
+  event?.preventDefault();
+  const number = el.bestNumber.value.trim();
+  if (!number) { message(el.bestResult, 'checker-error', t('checker.jarNeedNumber')); el.bestNumber.focus(); return; }
+  const cap = Number(el.bestCap.value);
+  if (!Number.isInteger(cap) || cap < 2 || cap > 12) { message(el.bestResult, 'checker-error', t('checker.jarRange', { min: 2, max: 12 })); return; }
+  el.bestButton.disabled = true;
+  message(el.bestResult, 'checker-loading', t('checker.bestSearching'));
+  const reply = await send({ type: 'BEST_JARS', number, cap, group: el.bestGroup.value, negatives: el.bestNegative.checked });
+  el.bestButton.disabled = false;
+  if (reply.ok && reply.result) { bestRows = reply.result.rows; renderBest(reply.result); }
+  else message(el.bestResult, 'checker-error', reply.error || t('checker.jarFailed'));
+}
+
+// Tapping a ranked badge opens it in the Jar checker with the same number, and checks it.
+async function openRow(row) {
+  await loadBadges();
+  const badge = badges.find(item => item.id === row.template);
+  if (!badge) return;
+  el.number.value = el.bestNumber.value;
+  pickBadge(badge, { negative: row.negative });
+  for (const [key, value] of Object.entries(row.values ?? {})) values[key] = value;
+  renderOptions();
+  renderChosen();
+  document.getElementById('subtab-jar')?.click();
+  await check();
 }
 
 if (el.form) {
@@ -191,14 +291,37 @@ if (el.form) {
     const button = event.target instanceof Element ? event.target.closest('button[data-id]') : null;
     if (button) pickBadge(badges.find(badge => badge.id === button.dataset.id) ?? null);
   });
+  el.change.addEventListener('click', () => {
+    pickBadge(null);
+    el.search.focus({ preventScroll: true });
+  });
   el.params.addEventListener('input', event => {
     const input = event.target;
     if (!(input instanceof HTMLInputElement) || !input.dataset.key) return;
     values[input.dataset.key] = input.value === '' ? NaN : Number(input.value);
-    renderPicked();
+    renderChosen();
   });
   el.type.addEventListener('change', renderOptions);
-  globalThis.shopHelperI18n?.onChange?.(() => { renderPicked(); renderOptions(); renderList(); });
+  document.getElementById('jar-examples')?.addEventListener('click', event => {
+    const chip = event.target instanceof Element ? event.target.closest('[data-jar-example]') : null;
+    if (!chip) return;
+    el.number.value = chip.dataset.jarExample;
+    el.bestNumber.value = el.number.value;
+    el.number.focus({ preventScroll: true });
+  });
+  // One starting number for both screens.
+  el.number.addEventListener('input', () => { el.bestNumber.value = el.number.value; });
+  el.bestNumber.addEventListener('input', () => { el.number.value = el.bestNumber.value; });
+
+  el.bestForm.addEventListener('submit', findBest);
+  el.bestResult.addEventListener('click', event => {
+    const button = event.target instanceof Element ? event.target.closest('button[data-index]') : null;
+    const row = button ? bestRows[Number(button.dataset.index)] : null;
+    if (row) void openRow(row);
+  });
+
+  globalThis.shopHelperI18n?.onChange?.(() => { renderChosen(); renderOptions(); renderList(); });
   // The Checker tab is the only place this shows, so the badges load when it is first used.
   document.getElementById('tab-checker')?.addEventListener('click', () => { void loadBadges(); });
+  renderChosen();
 }

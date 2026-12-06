@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkJarInPage, listBadgesInPage } from '../game-page.js';
+import { jarInPage } from '../game-page.js';
 import { filterBadges, badgeIdFor, labelFor, TYPES } from '../popup-jar.js';
 
 const DEFS = {
@@ -31,7 +31,7 @@ function page({ have = ['A', 'B'], ep = sum(have), extra = {}, unreadable = fals
   const analyseNumber = number => ({ number, ep, badges: have, trashestPenalty: 0 });
   globalThis.fakeImport = async url => (String(url).includes('/analyse-number-') ? { analyseNumber } : entry);
   const run = fn => (0, eval)(`(${String(fn).replaceAll('import(', 'globalThis.fakeImport(')})`);
-  return { jar: (number, badge) => run(checkJarInPage)(number, badge), list: () => run(listBadgesInPage)() };
+  return { jar: (number, badge, negative = false) => run(jarInPage)('check', { number, badge, negative }), list: () => run(jarInPage)('list'), best: input => run(jarInPage)('best', input) };
 }
 
 test('the jar adds its badge to the number’s own badges and scores them the way the game does', async () => {
@@ -79,7 +79,7 @@ test('the badge list comes from the game’s own badge table', async () => {
   const reply = await page().list();
   assert.equal(reply.ok, true);
   assert.deepEqual(reply.badges.map(badge => badge.id), Object.keys(DEFS));
-  assert.deepEqual(reply.badges[0], { id: 'A', label: 'Alpha', emoji: '🅰️', ep: 10000, family: '', group: 'other' });
+  assert.deepEqual(reply.badges[0], { id: 'A', label: 'Alpha', emoji: '🅰️', ep: 10000, family: '', group: 'other', negative: false });
   assert.equal((await page({ unreadable: true }).list()).ok, false);
 });
 
@@ -100,14 +100,14 @@ function generatorPage() {
     return null;
   };
   const entry = {
-    z: { resolveBadge: resolve, fixedBadgeIds: () => ['A', 'B'] },
+    z: { resolveBadge: resolve, fixedBadgeIds: () => ['A', 'B'], negativeVersionOf: badge => (/^DECIMAL_CROSS/.test(badge.id) ? { id: `NEG_${badge.id}` } : null) },
     f: { isFractionalBadgeId: id => /^(DEC|DECIMAL|CONSTANT)_/.test(id), isImaginaryBadgeId: id => id.startsWith('IMAGINARY_') || id.startsWith('HCOMPLEX_') },
   };
   globalThis.document = { scripts: [{ src: 'https://rngidle.fun/assets/index-Zz9_-Ab1.js' }] };
   // The game's own file mentions its kinds and constants as plain words; that is where they are found.
   globalThis.fetch = async () => ({ ok: true, text: async () => 'k=["BRIDGE_ASCENT","EXACT_ECHO","PHI","DECIMAL_HALF","OTHER_WORD"]' });
   globalThis.fakeImport = async () => entry;
-  return (0, eval)(`(${String(listBadgesInPage).replaceAll('import(', 'globalThis.fakeImport(')})`)();
+  return (0, eval)(`(${String(jarInPage).replaceAll('import(', 'globalThis.fakeImport(')})`)('list');
 }
 
 test('badges that take numbers are listed once, as a pattern, with the numbers that work', async () => {
@@ -119,8 +119,8 @@ test('badges that take numbers are listed once, as a pattern, with the numbers t
   assert.deepEqual(cross.params.map(param => [param.key, param.value]), [['a', 2], ['b', 2]]);
   assert.equal(cross.group, 'decimal');
   assert.deepEqual(byId['DECIMAL_CROSS_EXACT_ECHO_{a}_{b}'].params.map(param => param.value), [2, 2], 'an echo only exists for equal lengths, so the starting numbers are equal');
-  const negative = byId['NEG_DECIMAL_CROSS_BRIDGE_ASCENT_{a}_{b}'];
-  assert.deepEqual([negative.label, negative.group], ['Negative Ascending Across the Point · {a}↔{b}', 'decimal'], 'the negative version of a decimal badge is a decimal badge');
+  assert.equal(byId['NEG_DECIMAL_CROSS_BRIDGE_ASCENT_{a}_{b}'], undefined, 'the negative version is a choice on the badge, not a second entry');
+  assert.deepEqual([cross.negative, byId['DEC_AT_{n}_A'].negative, byId.A.negative], [true, false, false], 'only badges the game can make a negative version of offer one');
   const places = byId['DEC_AT_{n}_A'];
   assert.deepEqual([places.label, places.params[0].min, places.params[0].value], ['Decimal Alpha · {n} places', 3, 5]);
   assert.equal(byId['CONSTANT_PHI_{n}'].params[0].max, 60, 'the largest number the game accepts');
@@ -171,4 +171,31 @@ test('searching badges ignores case and accents, matches every word and can be n
   assert.equal(filterBadges(list, '').total, 4);
   const cut = filterBadges(list, '', 2);
   assert.deepEqual([cut.shown.length, cut.total], [2, 4], 'the list is cut to a screenful and says how many there are');
+});
+
+const withNegatives = extra => page({ extra: { z: { resolveBadge: id => DEFS[id] ?? null, fixedBadgeIds: () => Object.keys(DEFS), negativeVersionOf: badge => (badge.id === 'A' ? { id: 'NEG_TOP' } : null) } }, ...extra });
+
+test('the negative version of a badge is checked in its place, and only goes to a negative number', async () => {
+  const { jar } = withNegatives();
+  const taken = await jar('-12', 'A', true);
+  assert.deepEqual([taken.reason, taken.badge.id, taken.badge.label], ['', 'NEG_TOP', 'Minus Top']);
+  assert.equal(taken.after.ep, 14100);
+  assert.equal((await jar('12', 'A', true)).reason, 'needsNegative');
+  const none = await jar('-12', 'B', true);
+  assert.equal(none.ok, false, 'a badge without a negative version cannot be checked as one');
+  const listed = (await withNegatives().list()).badges.find(badge => badge.id === 'A');
+  assert.equal(listed.negative, true);
+});
+
+test('the best jar finder ranks the badges the number can take by the EP they add', async () => {
+  const plain = await page().best({ number: '12', cap: 6 });
+  assert.equal(plain.ok, true);
+  assert.deepEqual(plain.rows.map(row => [row.id, row.gain]), [['C', 2000]], 'a number with no decimal, minus or imaginary part only takes the plain badges that add EP');
+  const rich = await page().best({ number: '-1.5+2i', cap: 6 });
+  assert.ok(rich.rows.every((row, index) => index === 0 || rich.rows[index - 1].gain >= row.gain));
+  assert.equal(rich.rows.at(-1).id, 'DEC_1');
+  const off = await page({ ep: 999 }).best({ number: '12', cap: 6 });
+  assert.equal(off.ok, false, 'no ranking when the game’s scoring cannot be repeated for the number');
+  const negatives = await withNegatives().best({ number: '-12', cap: 6, negatives: true });
+  assert.ok(negatives.rows.some(row => row.negative && row.id === 'NEG_TOP'));
 });

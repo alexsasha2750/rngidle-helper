@@ -11,7 +11,7 @@ import { normalizeUiPrefs, wantsEvent } from './ui-prefs.js';
 import { bundleSignature, rulesOf, withBundleRule } from './bundle.js';
 import { createUpdateService } from './update-service.js';
 import { registerMenuCommands } from './menu-commands.js';
-import { checkCatalogInPage, checkJarInPage, checkNumberInPage, listBadgesInPage } from './game-page.js';
+import { checkCatalogInPage, checkNumberInPage, jarInPage } from './game-page.js';
 import { ensureItemIds } from './item-ids.js';
 
 const ALARM = 'check-shop';
@@ -547,49 +547,60 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     })().then(sendResponse, () => sendResponse({ ok: false, error: 'Could not check that number.' }));
     return true;
   }
-  if (message?.type === 'JAR_BADGES' || message?.type === 'CHECK_JAR') {
+  if (message?.type === 'JAR_BADGES' || message?.type === 'CHECK_JAR' || message?.type === 'BEST_JARS') {
     (async () => {
       const tab = await getTab();
       if (!tab) return { ok: false, error: 'Open an RNGidle tab and wait for the game to load.' };
-      const listing = message.type === 'JAR_BADGES';
+      const kind = message.type;
       const number = typeof message.number === 'string' ? message.number.trim() : '';
       const badge = typeof message.badge === 'string' ? message.badge : '';
-      if (!listing && (!number || number.length > 250)) return { ok: false, error: 'Enter a number of up to 250 characters.' };
-      if (!listing && !/^[A-Za-z0-9_]{1,120}$/.test(badge)) return { ok: false, error: 'Pick a badge first.' };
+      if (kind !== 'JAR_BADGES' && (!number || number.length > 250)) return { ok: false, error: 'Enter a number of up to 250 characters.' };
+      if (kind === 'CHECK_JAR' && !/^[A-Za-z0-9_]{1,120}$/.test(badge)) return { ok: false, error: 'Pick a badge first.' };
+      const request = kind === 'JAR_BADGES' ? ['list', {}]
+        : kind === 'CHECK_JAR' ? ['check', { number, badge, negative: message.negative === true }]
+          : ['best', { number, negatives: message.negatives === true, cap: Number(message.cap), group: ['all', 'decimal', 'imaginary', 'other'].includes(message.group) ? message.group : 'all' }];
       try {
-        const frames = await chrome.scripting.executeScript(listing
-          ? { target: { tabId: tab.id }, world: 'MAIN', func: listBadgesInPage }
-          : { target: { tabId: tab.id }, world: 'MAIN', func: checkJarInPage, args: [number, badge] });
+        const frames = await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: 'MAIN', func: jarInPage, args: request });
         const reply = frames?.[0]?.result;
         if (!reply?.ok) return { ok: false, error: String(reply?.error || 'The game could not answer.').slice(0, 300) };
-        if (listing) {
-          const whole = value => Number.isInteger(value) && value >= 0 && value <= 999;
+        const whole = value => Number.isInteger(value) && value >= 0 && value <= 999;
+        const group = value => (['decimal', 'imaginary'].includes(value) ? value : 'other');
+        const summary = item => ({
+          id: String(item.id).slice(0, 140), label: String(item.label).slice(0, 120), emoji: String(item.emoji ?? '').slice(0, 8),
+          ep: Number(item.ep) || 0, family: String(item.family ?? '').slice(0, 80), group: group(item.group),
+        });
+        if (kind === 'JAR_BADGES') {
           const badges = (Array.isArray(reply.badges) ? reply.badges : []).slice(0, 5000)
             .filter(item => item && typeof item.id === 'string' && /^[A-Za-z0-9_{}]{1,140}$/.test(item.id) && typeof item.label === 'string')
             .map(item => {
               const params = (Array.isArray(item.params) ? item.params : []).slice(0, 2)
                 .filter(param => ['a', 'b', 'n'].includes(param?.key) && whole(param.min) && whole(param.max) && whole(param.value))
                 .map(param => ({ key: param.key, min: param.min, max: param.max, value: param.value }));
-              return {
-                id: item.id, label: item.label.slice(0, 120), emoji: String(item.emoji ?? '').slice(0, 8), ep: Number(item.ep) || 0,
-                family: String(item.family ?? '').slice(0, 80), group: ['decimal', 'imaginary'].includes(item.group) ? item.group : 'other',
-                ...(params.length ? { params } : {}),
-              };
+              return { ...summary(item), negative: item.negative === true, ...(params.length ? { params } : {}) };
             });
           return { ok: true, badges };
         }
-        if (typeof reply.number !== 'string' || !Number.isFinite(reply.ep) || typeof reply.badge?.label !== 'string') return { ok: false, error: 'The game returned an unexpected result.' };
+        if (typeof reply.number !== 'string' || !Number.isFinite(reply.ep)) return { ok: false, error: 'The game returned an unexpected result.' };
+        if (kind === 'BEST_JARS') {
+          const rows = (Array.isArray(reply.rows) ? reply.rows : []).slice(0, 60)
+            .filter(row => row && typeof row.id === 'string' && typeof row.label === 'string' && Number.isFinite(row.after) && Number.isFinite(row.gain))
+            .map(row => ({
+              ...summary(row), negative: row.negative === true, after: row.after, gain: row.gain, rarity: checkedRarity({ tier: row.rarity }),
+              template: String(row.template ?? row.id).slice(0, 140),
+              values: Object.fromEntries(Object.entries(row.values ?? {}).filter(([key, value]) => ['a', 'b', 'n'].includes(key) && whole(value))),
+            }));
+          return { ok: true, result: { number: reply.number, ep: reply.ep, rarity: checkedRarity({ tier: reply.rarity }), looked: Number(reply.looked) || 0, rows } };
+        }
+        if (typeof reply.badge?.label !== 'string') return { ok: false, error: 'The game returned an unexpected result.' };
         const after = reply.after && Number.isFinite(reply.after.ep) ? { ep: reply.after.ep, rarity: checkedRarity({ tier: reply.after.rarity }) } : null;
         return {
           ok: true,
           result: {
             number: reply.number, ep: reply.ep, rarity: checkedRarity({ tier: reply.rarity }),
             reason: ['already', 'needsDecimal', 'needsNegative', 'needsImaginary', 'needsHyper'].includes(reply.reason) ? reply.reason : '',
+            estimated: reply.estimated === true && !!after,
             after,
-            badge: {
-              id: String(reply.badge.id).slice(0, 140), label: String(reply.badge.label).slice(0, 120), emoji: String(reply.badge.emoji ?? '').slice(0, 8),
-              ep: Number(reply.badge.ep) || 0, family: String(reply.badge.family ?? '').slice(0, 80),
-            },
+            badge: summary(reply.badge),
           },
         };
       } catch {

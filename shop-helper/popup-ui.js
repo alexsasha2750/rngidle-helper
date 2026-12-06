@@ -85,9 +85,12 @@
     },
   });
 
-  storage.get(["uiTab", "uiSubtab"]).then((saved) => {
+  const checkerTabs = setupTabs(document.getElementById("checker-subtabs"), "uiCheckerSub");
+
+  storage.get(["uiTab", "uiSubtab", "uiCheckerSub"]).then((saved) => {
     mainTabs.restore(saved.uiTab);
     subTabs.restore(saved.uiSubtab);
+    checkerTabs.restore(saved.uiCheckerSub);
   }).catch(() => {});
 
   // The in-game alert opens the menu on the Glitch tab by setting this key.

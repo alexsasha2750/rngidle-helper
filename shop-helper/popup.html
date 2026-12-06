@@ -438,101 +438,184 @@
         <!-- ============ Number checker ============ -->
         <section class="tab-panel" id="panel-checker" role="tabpanel" aria-labelledby="tab-checker" hidden>
           <div class="stack">
-            <section class="card hero" aria-labelledby="number-checker-heading">
-              <div class="hero-head">
-                <span class="hero-mark" aria-hidden="true">ƒ</span>
-                <div>
-                  <h2 id="number-checker-heading">Number checker</h2>
-                  <p>See the badges and EP a number would earn.</p>
+            <div class="subtabs" id="checker-subtabs" role="tablist" aria-label="Checkers" data-index="0">
+              <span class="tab-thumb" aria-hidden="true"></span>
+              <button class="tab" id="subtab-number" type="button" role="tab" aria-selected="true" aria-controls="subpanel-number" data-tab="number" data-i18n="checker.tabNumber">Number</button>
+              <button class="tab" id="subtab-jar" type="button" role="tab" aria-selected="false" aria-controls="subpanel-jar" data-tab="jar" tabindex="-1" data-i18n="checker.tabJar">Jar</button>
+              <button class="tab" id="subtab-best" type="button" role="tab" aria-selected="false" aria-controls="subpanel-best" data-tab="best" tabindex="-1" data-i18n="checker.tabBest">Best jar</button>
+            </div>
+
+            <section class="subpanel is-active" id="subpanel-number" role="tabpanel" aria-labelledby="subtab-number">
+              <section class="card hero" aria-labelledby="number-checker-heading">
+                <div class="hero-head">
+                  <span class="hero-mark" aria-hidden="true">ƒ</span>
+                  <div>
+                    <h2 id="number-checker-heading">Number checker</h2>
+                    <p>See the badges and EP a number would earn.</p>
+                  </div>
                 </div>
-              </div>
-              <form id="number-checker-form" class="checker-form" novalidate>
-                <label class="visually-hidden" for="number-checker-input">Number or expression</label>
-                <div class="input-row">
-                  <input id="number-checker-input" type="text" maxlength="250" autocomplete="off" spellcheck="false" placeholder="Try 123, -12.5, 3+4i …" aria-describedby="number-checker-examples number-checker-help">
-                  <button class="btn btn-primary checker-button" id="number-checker-button" type="submit"><span class="btn-label">Check</span><span class="spinner" aria-hidden="true"></span></button>
+                <form id="number-checker-form" class="checker-form" novalidate>
+                  <label class="visually-hidden" for="number-checker-input">Number or expression</label>
+                  <div class="input-row">
+                    <input id="number-checker-input" type="text" maxlength="250" autocomplete="off" spellcheck="false" placeholder="Try 123, -12.5, 3+4i …" aria-describedby="number-checker-examples number-checker-help">
+                    <button class="btn btn-primary checker-button" id="number-checker-button" type="submit"><span class="btn-label">Check</span><span class="spinner" aria-hidden="true"></span></button>
+                  </div>
+                </form>
+                <div class="examples" id="number-checker-examples">
+                  <span class="examples-label">Examples</span>
+                  <button class="chip chip-button" type="button" data-example="123">123</button>
+                  <button class="chip chip-button" type="button" data-example="-12.5">-12.5</button>
+                  <button class="chip chip-button" type="button" data-example="3+4i">3+4i</button>
+                  <button class="chip chip-button" type="button" data-example="1+2i+3j+4k">1+2i+3j+4k</button>
+                  <button class="chip chip-button" type="button" data-example="∅">∅</button>
+                  <button class="chip chip-button" type="button" data-example="NaN">NaN</button>
                 </div>
-              </form>
-              <div class="examples" id="number-checker-examples">
-                <span class="examples-label">Examples</span>
-                <button class="chip chip-button" type="button" data-example="123">123</button>
-                <button class="chip chip-button" type="button" data-example="-12.5">-12.5</button>
-                <button class="chip chip-button" type="button" data-example="3+4i">3+4i</button>
-                <button class="chip chip-button" type="button" data-example="1+2i+3j+4k">1+2i+3j+4k</button>
-                <button class="chip chip-button" type="button" data-example="∅">∅</button>
-                <button class="chip chip-button" type="button" data-example="NaN">NaN</button>
-              </div>
-              <div class="examples recent" id="number-checker-recent" hidden>
-                <span class="examples-label">Recent</span>
-                <span class="recent-chips" id="number-checker-recent-chips"></span>
-                <button class="link-button" id="number-checker-recent-clear" type="button">Clear</button>
-              </div>
-              <p class="visually-hidden" id="number-checker-help">Enter up to 250 characters. Checking only previews the result and does not roll or earn EP.</p>
-              <p class="fine-print">Preview only · no roll, no EP earned · needs an open RNGidle tab</p>
+                <div class="examples recent" id="number-checker-recent" hidden>
+                  <span class="examples-label">Recent</span>
+                  <span class="recent-chips" id="number-checker-recent-chips"></span>
+                  <button class="link-button" id="number-checker-recent-clear" type="button">Clear</button>
+                </div>
+                <p class="visually-hidden" id="number-checker-help">Enter up to 250 characters. Checking only previews the result and does not roll or earn EP.</p>
+                <p class="fine-print">Preview only · no roll, no EP earned · needs an open RNGidle tab</p>
+              </section>
+
+              <section class="card compare-card" id="number-checker-compare" aria-labelledby="compare-heading" hidden>
+                <div class="section-head">
+                  <div>
+                    <h2 id="compare-heading">Compare</h2>
+                    <p id="compare-sub">Pinned number against your latest check.</p>
+                  </div>
+                  <button class="btn btn-ghost btn-small" id="compare-clear" type="button">Unpin</button>
+                </div>
+                <div class="compare-cols" id="compare-cols"></div>
+                <p class="compare-verdict" id="compare-verdict" role="status"></p>
+                <div class="compare-badges" id="compare-badges"></div>
+              </section>
+
+              <section class="checker-result" id="number-checker-result" role="status" aria-live="polite" aria-atomic="true">
+                <div class="checker-placeholder">
+                  <span class="placeholder-mark" aria-hidden="true">#</span>
+                  <p>Enter a value, or tap an example, to preview its score and badges.</p>
+                </div>
+              </section>
             </section>
 
-            <section class="card" id="jar-card" aria-labelledby="jar-heading">
-              <div class="section-head">
-                <div>
-                  <h2 id="jar-heading" data-i18n="checker.jarTitle">Jar checker</h2>
-                  <p data-i18n="checker.jarSub">See what a Full Soul Jar’s badge would do to a number.</p>
+            <section class="subpanel" id="subpanel-jar" role="tabpanel" aria-labelledby="subtab-jar" hidden>
+              <section class="card hero jar-hero" aria-labelledby="jar-heading">
+                <div class="hero-head">
+                  <span class="hero-mark" aria-hidden="true">🫙</span>
+                  <div>
+                    <h2 id="jar-heading" data-i18n="checker.jarTitle">Jar checker</h2>
+                    <p data-i18n="checker.jarSub">See what a Full Soul Jar’s badge would do to a number.</p>
+                  </div>
                 </div>
-              </div>
-              <form id="jar-form" class="checker-form" novalidate>
-                <label class="field-label" for="jar-number" data-i18n="checker.jarNumberLabel">Number you roll</label>
-                <input id="jar-number" type="text" maxlength="250" autocomplete="off" spellcheck="false" data-i18n-attr="placeholder:checker.jarNumberPlaceholder" placeholder="Try 12, -12.5, 3+4i …">
-                <label class="field-label" for="jar-search" data-i18n="checker.jarBadgeLabel">Badge on the jar</label>
-                <div class="jar-find">
-                  <input id="jar-search" type="search" autocomplete="off" spellcheck="false" data-i18n-attr="placeholder:checker.jarSearchPlaceholder" placeholder="Search badges…" aria-controls="jar-list">
-                  <select id="jar-group" data-i18n-attr="aria-label:checker.jarGroupLabel" aria-label="Kind of badge">
-                    <option value="all" data-i18n="checker.jarGroupAll">All badges</option>
-                    <option value="decimal" data-i18n="checker.jarGroupDecimal">Decimal</option>
-                    <option value="imaginary" data-i18n="checker.jarGroupImaginary">Imaginary</option>
-                    <option value="other" data-i18n="checker.jarGroupOther">Other</option>
-                  </select>
-                </div>
-                <p class="meta" id="jar-picked" role="status" aria-live="polite" data-i18n="checker.jarNonePicked">No badge picked yet.</p>
-                <div class="jar-params" id="jar-params" hidden></div>
-                <div class="jar-params" id="jar-imag" hidden>
-                  <label class="field-label"><span data-i18n="checker.jarTypeLabel">Number type</span>
-                    <select id="jar-type">
-                      <option value="complex" data-i18n="checker.jarTypeComplex">Complex (a+bi)</option>
-                      <option value="quaternion" data-i18n="checker.jarTypeQuaternion">Quaternion</option>
-                      <option value="octonion" data-i18n="checker.jarTypeOctonion">Octonion</option>
-                      <option value="sedenion" data-i18n="checker.jarTypeSedenion">Sedenion</option>
-                    </select>
-                  </label>
-                  <label class="field-label" id="jar-part-field" hidden><span data-i18n="checker.jarPartLabel">Part (0 = the whole number)</span>
-                    <input id="jar-part" type="number" min="0" max="3" step="1" inputmode="numeric" value="0">
-                  </label>
-                </div>
-                <ul class="jar-list" id="jar-list" aria-label="Badges"></ul>
-                <p class="fine-print" id="jar-count" aria-live="polite"></p>
-                <p class="fine-print" id="jar-list-empty" hidden data-i18n="checker.jarNoMatch">No badge matches that.</p>
-                <button class="btn btn-primary" id="jar-button" type="submit"><span class="btn-label" data-i18n="checker.jarCheck">Check the jar</span></button>
-              </form>
-              <div class="jar-result" id="jar-result" role="status" aria-live="polite" aria-atomic="true"></div>
-              <p class="fine-print" data-i18n="checker.jarFine">Preview only · nothing is used or rolled · needs an open RNGidle tab. The game works out the real result on its own server, so treat the EP after as an estimate.</p>
+                <form id="jar-form" class="jar-form" novalidate>
+                  <div class="jar-step">
+                    <h3 class="jar-step-title"><span class="jar-step-num" aria-hidden="true">1</span><span data-i18n="checker.jarStep1">Your starting number</span></h3>
+                    <input id="jar-number" class="jar-big-input" type="text" maxlength="250" autocomplete="off" spellcheck="false" data-i18n-attr="placeholder:checker.jarNumberPlaceholder;aria-label:checker.jarNumberLabel" placeholder="Try 12, -12.5, 3+4i …" aria-label="Number you roll">
+                    <div class="examples" id="jar-examples">
+                      <span class="examples-label" data-i18n="checker.examples">Examples</span>
+                      <button class="chip chip-button" type="button" data-jar-example="12">12</button>
+                      <button class="chip chip-button" type="button" data-jar-example="-12.5">-12.5</button>
+                      <button class="chip chip-button" type="button" data-jar-example="3.14159">3.14159</button>
+                      <button class="chip chip-button" type="button" data-jar-example="3+4i">3+4i</button>
+                    </div>
+                  </div>
+
+                  <div class="jar-step">
+                    <h3 class="jar-step-title"><span class="jar-step-num" aria-hidden="true">2</span><span data-i18n="checker.jarStep2">The badge on the jar</span></h3>
+                    <div id="jar-picker" class="jar-picker">
+                      <div class="jar-find">
+                        <input id="jar-search" type="search" autocomplete="off" spellcheck="false" data-i18n-attr="placeholder:checker.jarSearchPlaceholder;aria-label:checker.jarBadgeLabel" placeholder="Search badges…" aria-label="Badge on the jar" aria-controls="jar-list">
+                        <select id="jar-group" data-i18n-attr="aria-label:checker.jarGroupLabel" aria-label="Kind of badge">
+                          <option value="all" data-i18n="checker.jarGroupAll">All badges</option>
+                          <option value="decimal" data-i18n="checker.jarGroupDecimal">Decimal</option>
+                          <option value="imaginary" data-i18n="checker.jarGroupImaginary">Imaginary</option>
+                          <option value="other" data-i18n="checker.jarGroupOther">Other</option>
+                        </select>
+                      </div>
+                      <ul class="jar-list" id="jar-list" aria-label="Badges"></ul>
+                      <p class="fine-print" id="jar-count" aria-live="polite"></p>
+                      <p class="fine-print" id="jar-list-empty" hidden data-i18n="checker.jarNoMatch">No badge matches that.</p>
+                    </div>
+                    <div id="jar-chosen" class="jar-chosen" hidden>
+                      <div class="jar-chosen-head">
+                        <div class="jar-chosen-text">
+                          <strong id="jar-chosen-name"></strong>
+                          <span id="jar-chosen-ep" class="jar-chosen-ep"></span>
+                        </div>
+                        <button class="btn btn-ghost btn-small" id="jar-change" type="button" data-i18n="checker.jarChange">Change badge</button>
+                      </div>
+                      <label class="filter-option jar-negative" id="jar-negative-field" for="jar-negative" hidden>
+                        <input id="jar-negative" type="checkbox">
+                        <span><strong data-i18n="checker.jarNegative">Negative version</strong><small data-i18n="checker.jarNegativeHelp">The same badge for negative numbers. It only goes to a negative number.</small></span>
+                      </label>
+                      <div class="jar-params" id="jar-params" hidden></div>
+                      <div class="jar-params" id="jar-imag" hidden>
+                        <label class="field-label"><span data-i18n="checker.jarTypeLabel">Number type</span>
+                          <select id="jar-type">
+                            <option value="complex" data-i18n="checker.jarTypeComplex">Complex (a+bi)</option>
+                            <option value="quaternion" data-i18n="checker.jarTypeQuaternion">Quaternion</option>
+                            <option value="octonion" data-i18n="checker.jarTypeOctonion">Octonion</option>
+                            <option value="sedenion" data-i18n="checker.jarTypeSedenion">Sedenion</option>
+                          </select>
+                        </label>
+                        <label class="field-label" id="jar-part-field" hidden><span data-i18n="checker.jarPartLabel">Part (0 = the whole number)</span>
+                          <input id="jar-part" type="number" min="0" max="3" step="1" inputmode="numeric" value="0">
+                        </label>
+                      </div>
+                    </div>
+                  </div>
+
+                  <button class="btn btn-primary btn-large" id="jar-button" type="submit"><span class="btn-label" data-i18n="checker.jarCheck">Check the jar</span></button>
+                </form>
+                <p class="fine-print" data-i18n="checker.jarFine">Preview only · nothing is used or rolled · needs an open RNGidle tab. The game works out the real result on its own server, so treat the EP after as an estimate.</p>
+              </section>
+
+              <section class="jar-result" id="jar-result" role="status" aria-live="polite" aria-atomic="true"></section>
             </section>
 
-            <section class="card compare-card" id="number-checker-compare" aria-labelledby="compare-heading" hidden>
-              <div class="section-head">
-                <div>
-                  <h2 id="compare-heading">Compare</h2>
-                  <p id="compare-sub">Pinned number against your latest check.</p>
+            <section class="subpanel" id="subpanel-best" role="tabpanel" aria-labelledby="subtab-best" hidden>
+              <section class="card hero jar-hero" aria-labelledby="best-heading">
+                <div class="hero-head">
+                  <span class="hero-mark" aria-hidden="true">🏆</span>
+                  <div>
+                    <h2 id="best-heading" data-i18n="checker.bestTitle">Best jar finder</h2>
+                    <p data-i18n="checker.bestSub">Type a number and see which badges would earn it the most EP.</p>
+                  </div>
                 </div>
-                <button class="btn btn-ghost btn-small" id="compare-clear" type="button">Unpin</button>
-              </div>
-              <div class="compare-cols" id="compare-cols"></div>
-              <p class="compare-verdict" id="compare-verdict" role="status"></p>
-              <div class="compare-badges" id="compare-badges"></div>
-            </section>
+                <form id="best-form" class="jar-form" novalidate>
+                  <div class="jar-step">
+                    <h3 class="jar-step-title"><span class="jar-step-num" aria-hidden="true">1</span><span data-i18n="checker.jarStep1">Your starting number</span></h3>
+                    <input id="best-number" class="jar-big-input" type="text" maxlength="250" autocomplete="off" spellcheck="false" data-i18n-attr="placeholder:checker.jarNumberPlaceholder;aria-label:checker.jarNumberLabel" placeholder="Try 12, -12.5, 3+4i …" aria-label="Number you roll">
+                  </div>
+                  <div class="jar-step">
+                    <h3 class="jar-step-title"><span class="jar-step-num" aria-hidden="true">2</span><span data-i18n="checker.bestStep2">What to look through</span></h3>
+                    <div class="jar-params">
+                      <label class="field-label"><span data-i18n="checker.jarGroupLabel">Kind of badge</span>
+                        <select id="best-group">
+                          <option value="all" data-i18n="checker.jarGroupAll">All badges</option>
+                          <option value="decimal" data-i18n="checker.jarGroupDecimal">Decimal</option>
+                          <option value="imaginary" data-i18n="checker.jarGroupImaginary">Imaginary</option>
+                          <option value="other" data-i18n="checker.jarGroupOther">Other</option>
+                        </select>
+                      </label>
+                      <label class="field-label"><span data-i18n="checker.bestCap">Biggest numbers to try</span>
+                        <input id="best-cap" type="number" min="2" max="12" step="1" inputmode="numeric" value="6">
+                      </label>
+                    </div>
+                    <p class="fine-print" data-i18n="checker.bestCapHelp">Some badges take numbers, like “Ascending Across the Point · 5↔5”. Bigger numbers are worth more, so this sets how far to look.</p>
+                    <label class="filter-option" for="best-negative">
+                      <input id="best-negative" type="checkbox">
+                      <span><strong data-i18n="checker.bestNegative">Include negative versions</strong><small data-i18n="checker.bestNegativeHelp">Only useful for a negative number.</small></span>
+                    </label>
+                  </div>
+                  <button class="btn btn-primary btn-large" id="best-button" type="submit"><span class="btn-label" data-i18n="checker.bestFind">Find the best badges</span></button>
+                </form>
+                <p class="fine-print" data-i18n="checker.bestFine">Preview only · nothing is used or rolled · needs an open RNGidle tab. EP after the jar is an estimate.</p>
+              </section>
 
-            <section class="checker-result" id="number-checker-result" role="status" aria-live="polite" aria-atomic="true">
-              <div class="checker-placeholder">
-                <span class="placeholder-mark" aria-hidden="true">#</span>
-                <p>Enter a value, or tap an example, to preview its score and badges.</p>
-              </div>
+              <section class="jar-result" id="best-result" role="status" aria-live="polite" aria-atomic="true"></section>
             </section>
           </div>
         </section>
