@@ -28,7 +28,11 @@ test('every file the manifest references is packaged', () => {
 test('the version shown in the menu is consistent', () => {
   assert.match(manifest.version, /^\d+\.\d+\.\d+$/);
   const [major, minor] = manifest.version.split('.');
-  assert.ok(manifest.version_name.includes(`${major}.${minor}`), 'version_name should match version');
+  // A pre-release of the next minor version (v1.5-prerelease-1) carries a number just below it (1.4.90), so the
+  // final release (1.5.0) is newer than the pre-release in the updater.
+  const next = `${major}.${Number(minor) + 1}`;
+  const upcoming = /prerelease|alpha|beta/i.test(manifest.version_name) && manifest.version_name.includes(next) && Number(manifest.version.split('.')[2]) >= 90;
+  assert.ok(manifest.version_name.includes(`${major}.${minor}`) || upcoming, 'version_name should match version');
 });
 
 test('the in-game menu is wired up and limited to the game site', () => {
