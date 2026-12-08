@@ -559,7 +559,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       const request = kind === 'JAR_BADGES' ? ['list', {}]
         : kind === 'CHECK_JAR' ? ['check', { number, badge, negative: message.negative === true }]
           : ['best', {
-            number, radius: Number(message.radius), owned: message.owned === true,
+            number, owned: message.owned === true,
             group: ['all', 'decimal', 'imaginary', 'other'].includes(message.group) ? message.group : 'all',
             leaveOut: { constants: message.leaveOut?.constants === true, arrows: message.leaveOut?.arrows === true, rare: message.leaveOut?.rare === true, across: message.leaveOut?.across === true, places: message.leaveOut?.places === true },
           }];
@@ -575,7 +575,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         });
         // The number a jar would make, with the EP and rarity the game gives it.
         const outcome = item => (item && Number.isFinite(item.ep) && typeof item.number === 'string'
-          ? { ep: item.ep, rarity: checkedRarity({ tier: item.rarity }), number: item.number.slice(0, 250), edits: whole(item.edits) ? item.edits : 0 }
+          ? { ep: item.ep, rarity: checkedRarity({ tier: item.rarity }), number: item.number.slice(0, 250), edits: whole(item.edits) ? item.edits : 0, random: item.random === true }
           : null);
         if (kind === 'JAR_BADGES') {
           const badges = (Array.isArray(reply.badges) ? reply.badges : []).slice(0, 5000)
@@ -591,13 +591,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         if (typeof reply.number !== 'string' || !Number.isFinite(reply.ep)) return { ok: false, error: 'The game returned an unexpected result.' };
         if (kind === 'BEST_JARS') {
           const rows = (Array.isArray(reply.rows) ? reply.rows : []).slice(0, 40)
-            .map(row => ({ ...outcome(row), gain: Number(row?.gain) || 0, more: whole(row?.more) ? row.more : 0, badges: (Array.isArray(row?.badges) ? row.badges : []).slice(0, 6)
+            .map(row => ({ ...outcome(row), gain: Number(row?.gain) || 0, more: whole(row?.more) ? row.more : 0, random: row?.random === true, badges: (Array.isArray(row?.badges) ? row.badges : []).slice(0, 6)
               .filter(item => item && typeof item.id === 'string' && typeof item.label === 'string')
-              .map(item => ({ ...summary(item), edits: whole(item.edits) ? item.edits : 0, count: Number.isInteger(item.count) && item.count > 0 ? Math.min(item.count, 9999) : 0 })) }))
+              .map(item => ({ ...summary(item), edits: whole(item.edits) ? item.edits : 0, guess: item.guess === true, count: Number.isInteger(item.count) && item.count > 0 ? Math.min(item.count, 9999) : 0 })) }))
             .filter(row => row.number && row.badges.length);
           return { ok: true, result: {
             number: reply.number, ep: reply.ep, rarity: checkedRarity({ tier: reply.rarity }), looked: Number(reply.looked) || 0,
-            radius: whole(reply.radius) ? reply.radius : 2, complete: reply.complete !== false, rows, ...(Number.isInteger(reply.jars) ? { jars: reply.jars } : {}),
+            complete: reply.complete !== false, rows, ...(Number.isInteger(reply.jars) ? { jars: reply.jars } : {}),
           } };
         }
         if (typeof reply.badge?.label !== 'string') return { ok: false, error: 'The game returned an unexpected result.' };
@@ -605,8 +605,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           ok: true,
           result: {
             number: reply.number, ep: reply.ep, rarity: checkedRarity({ tier: reply.rarity }),
-            reason: ['already', 'needsDecimal', 'needsNegative', 'needsImaginary', 'needsHyper', 'keepsLength'].includes(reply.reason) ? reply.reason : '',
+            reason: ['already', 'needsDecimal', 'needsNegative', 'needsImaginary', 'needsHyper'].includes(reply.reason) ? reply.reason : '',
             complete: reply.complete !== false,
+            rule: typeof reply.rule?.text === 'string' ? { text: reply.rule.text.slice(0, 400), sure: reply.rule.sure === true, random: reply.rule.random === true } : null,
             after: outcome(reply.after),
             badge: summary(reply.badge),
           },

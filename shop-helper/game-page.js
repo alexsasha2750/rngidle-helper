@@ -253,78 +253,141 @@ export async function jarInPage(op, input = {}) {
       if (isNegativeBadge(badge) && !s.kind.negative) return 'needsNegative';
       if (isImaginaryBadge(badge) && !s.kind.imaginary) return 'needsImaginary';
       if (badge.id.startsWith('HCOMPLEX_') && !s.kind.hyper) return 'needsHyper';
-      if (isElement(badge.id)) {
-        const places = /\.(\d+)/.exec(s.shown)?.[1].length ?? 0;
-        const exact = /^(?:NEG_)?DEC_AT_(\d+)_/.exec(badge.id);
-        if (exact ? Number(exact[1]) !== places : /^(?:NEG_)?DEC_/.test(badge.id) && places > 2) return 'keepsLength';
-      }
       return '';
     };
 
-    // What the badges' own descriptions ask for, read from the game so new badges are picked up too.
-    const rules_ = (() => {
-      const byId = new Map();
-      const words = { zero: '0', one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9' };
-      const zeros = { a: 1, double: 2, triple: 3, four: 4, five: 5 };
-      const ascending = '0123456789';
-      const descending = '9876543210';
-      for (const raw of badges.fixedBadgeIds()) {
-        const text = String(get(String(raw))?.description ?? '');
-        const found = { exact: new Set(), contains: new Set(), suffix: new Set(), one: new Set() };
-        byId.set(String(raw), found);
-        const quoted = [...text.matchAll(/"(\d+)"/g)].map(match => match[1]);
-        let match;
-        if (/^Exactly/.test(text) || /^The number e \(/.test(text)) {
-          if (quoted.length) quoted.forEach(item => found.exact.add(item));
-          else if ((match = /\(([\d, or]+)\)/.exec(text))) (match[1].match(/\d+/g) ?? []).forEach(item => found.exact.add(item));
-          else if ((match = /^Exactly (\d+(?:\.\d+)?)/.exec(text))) found.exact.add(match[1]);
-        } else if ((match = /^The number (zero|one|two|three|four|five|six|seven|eight|nine)\.$/.exec(text))) {
-          found.exact.add(words[match[1]]);
-        } else if (/^Contains exactly one "\d"/.test(text)) {
-          found.one.add(quoted[0]);
-        } else if (/^Contains /.test(text)) {
-          quoted.forEach(item => found.contains.add(item));
-          if (/^Contains both/.test(text) && quoted.length === 2) { found.contains.add(quoted.join('')); found.contains.add([...quoted].reverse().join('')); }
-          if ((match = /^Contains the number (\d+)/.exec(text)) || (match = /^Contains (\d{3,})/.exec(text))) found.contains.add(match[1]);
-          if ((match = /sequence of (\d+) consecutive digits/.exec(text))) {
-            const length = Number(match[1]);
-            for (let at = 0; at + length <= 10; at++) { found.contains.add(ascending.slice(at, at + length)); found.contains.add(descending.slice(at, at + length)); }
-          }
-        } else if (/^Ends in/.test(text)) {
-          quoted.forEach(item => found.suffix.add(item));
-          if ((match = /^Ends in (\d+)\./.exec(text)) || (match = /^Ends in a (\d)\./.exec(text))) found.suffix.add(match[1]);
-          if ((match = /^Ends in (a|double|triple|four|five) zeros?\./.exec(text))) found.suffix.add('0'.repeat(zeros[match[1]]));
-        }
-      }
-      return byId;
-    })();
-
-    const baseId = id => id.replace(/^(NEG_)?(DEC_AT_\d+_|DEC_)/, '');
-    // The element jars ("Contains exactly one 1" and the like) keep the number of digits: they swap digits in place.
-    const isElement = id => (rules_.get(baseId(id))?.one.size ?? 0) > 0;
-    // Heterogeneous and Homogeneous keep the digits they can; a number cannot have more than 10 different digits.
-    const isKeepLength = id => /^(HETEROGENEOUS|HOMOGENEOUS)$/.test(baseId(id));
-    const shapeOf = text => { const m = /^[-−+]?(\d+)(?:\.(\d+))?$/.exec(text); return m ? `${m[1].length}.${(m[2] ?? '').length}` : ''; };
-    // Every action on the number costs 1: removing a digit, adding one, or changing one. The jar picks the
-    // rewrite with the fewest actions, and mostly by removing; among equals this prefers changes further
-    // to the right, then the number nearest the original. Powers and magnitudes are different: the jar makes
-    // the NEAREST number that has the badge, so those are found by walking outwards from the original.
-    // A rewrite too big for either search comes back as unknown, never as a guess.
-    const BUDGET_MS = 5000;
-    const SCAN_MS = 2500;
-    const SCAN_REACH = 600;
-    const NEAREST = /POWER|MAGNITUDE|OUROBOROS/;
-    const isNearest = id => NEAREST.test(id) || /magnitude|power|ouroboros/i.test(get(id)?.label ?? '');
+    // ===== How a jar rewrites a number =====
+    // From the game's own jar cards ("steps") and its description of the algorithm: a jar applies its badge's
+    // ONE rule, written in words on its card, to the number's first number (the imaginary part stays). The game
+    // scores the result once; if it earns the badge, it replaces the number, otherwise the jar stays full. A badge
+    // with no simple rule, or whose rule cannot change the number (a power on a negative number), tries up to 180
+    // small changes instead (never for a badge that writes digits over the end), keeping signs and the point, and
+    // keeps the smallest that earns it.
     const pause = () => new Promise(resolve => setTimeout(resolve, 0));
-    const better = (a, b) => {
-      if (!b) return true;
-      // Equal actions: removals keep the leftmost digits; changes and additions give the nearest number.
-      for (const key of a.soft === 0 ? ['edits', 'soft', 'rank', 'dist'] : ['edits', 'soft', 'dist', 'rank']) if (a[key] !== b[key]) return a[key] < b[key];
-      return a.ep > b.ep;
+    const GENERIC = 'Changes your number as little as possible until it earns this badge.';
+    const SIGNED_TAIL = ', keeping any minus sign, decimals and imaginary part.';
+    const PLAIN_TAIL = ', keeping decimals and imaginary part (not below zero).';
+    const ORDINAL = { first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9 };
+    const COUNT_WORD = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9 };
+    const nearestOf = (name, signed) => `Becomes the nearest ${name}${signed ? SIGNED_TAIL : PLAIN_TAIL}`;
+    const nextOf = name => `Counts up to the next ${name}${SIGNED_TAIL}`;
+    // Rules seen on real jars, by the badge's own id (its NEG_ and decimal versions follow from these).
+    const KNOWN = {
+      SCRAMBLE: GENERIC, SPY: GENERIC, AUTOMORPHIC_MAGNITUDE: GENERIC,
+      TWIN_PRIME_MAGNITUDE: nextOf('twin prime'),
+      PRIME_DIGIT_SUM_MAGNITUDE: nextOf('number whose digits add up to a prime'),
+      PALINDROMIC_PRIME_MAGNITUDE: nextOf('prime palindrome'),
+      SOPHIE_GERMAIN_MAGNITUDE: nextOf('Sophie Germain prime'),
+      PERNICIOUS_MAGNITUDE: nextOf('number with a prime count of 1s in binary'),
+      SIGNED_CATALAN: nearestOf('catalan number', true), SIGNED_PELL: nearestOf('pell number', true),
+      SIGNED_MERSENNE: nearestOf('mersenne number', true), SIGNED_PRIMORIAL: nearestOf('primorial number', true),
+      SIGNED_BELL: nearestOf('bell number', true), NEGATIVE_REPUNIT: nearestOf('number made only of 1s', true),
+      SQUARE: nearestOf('square number'), CUBE: nearestOf('cube'), FIBONACCI: nearestOf('Fibonacci number'),
+      POWER_OF_TWO: nearestOf('power of 2'), POWER_OF_TEN: nearestOf('power of 10'),
+      HYPER_EXPONENT: nearestOf('perfect power (like 81 = 3⁴)'),
+      ONE_DIGIT: 'Keeps only the first digit before the point.',
+      HETEROGENEOUS: 'Turns each repeated digit before the point into the smallest digit not used yet.',
+      DOUBLE_NINE: 'Writes 2 nines over the last 2 digits before the point (adds digits if shorter).',
+      MEANING: 'Writes 42 over the last 2 digits before the point (adds digits if shorter).',
+      PI_CONTAINS_3: 'Writes 314 over the last 3 digits before the point (adds digits if shorter).',
+      SEMI_CLEAN: 'Writes a 5 over the last digit before the point.',
+      PAIR: 'Copies the first digit before the point onto the last (adds random digits if shorter).',
+      CONTIGUOUS_PAIR: 'Copies the second-to-last digit before the point onto the last (adds random digits if shorter).',
+      CONTIGUOUS_SIXES: 'Copies the sixth-to-last digit before the point onto the last 5 (adds random digits if shorter).',
+      POCKET_MIRROR: 'Copies the 2 digits before the point before the last 2 onto them, in reverse (adds random digits if shorter).',
+      PALINDROME: 'Mirrors the first half of its digits before the point onto the second half (adds random digits if shorter).',
+      IDEA_BAZAAR_6: 'Changes each digit before the point to the nearest one that switches between prime (2, 3, 5, 7) and not (4, 6, 8, 9).',
+      TRINITY: 'Keeps 3 kinds of digit: later kinds become its first digit, or end repeats new digits (adds random digits if shorter).',
+      QUARTET: 'Keeps 4 kinds of digit: later kinds become its first digit, or end repeats new digits (adds random digits if shorter).',
+      GAP_ONE: 'Sets the last digit before the point to the first plus 1 (minus 1 after a 9) (adds random digits if shorter).',
+      ODD: 'Raises the last digit before the point by 1.',
+      SEQUENCE_4: 'Makes the last 3 digits before the point count up by 1 from the one before (down near 9) (adds random digits if shorter).',
+      MINI_SCRAMBLE: 'Makes the last 2 digits before the point count up by 1 from the one before (down near 9) (adds random digits if shorter).',
+      ASCENSION: 'Sorts its digits before the point from low to high, dropping repeats and a 0.',
+      LOW_BALL: 'Lowers every digit before the point above 4 to 4.',
+      BINARY_SOUL: 'Lowers every digit before the point above 1 to 1.',
+      DIVISIBLE_BY_THREE: 'Rounds every digit before the point to the nearest 0, 3, 6 or 9 (never a leading 0).',
+      STROBOGRAMMATIC: 'Makes its digits before the point read the same upside down by mirroring the first half (2/3 become 1, 4/5 become 6, 7 becomes 8).',
+      DECIMAL_WHOLE: 'Turns every decimal into 0.',
+      SELF_COUNT_1_7: 'Turns each 1 into 2, then writes a 1 over the last digit before the point.',
     };
-    // The number a jar rewrites. For a complex, quaternion or higher number the game scores the first number
-    // (before the imaginary part) like a number of its own, so that is what is rewritten and the imaginary part
-    // stays as it is. part 1, 2, 3 picks the i, j or k coefficient instead (for the badges about those digits).
+    for (const word of ['SIX', 'THREE', 'TWO', 'FOUR', 'FIVE']) KNOWN[`${word}_DIGITS`] = `Keeps ${COUNT_WORD[word.toLowerCase()]} digits before the point: cuts the extra ones, or adds random digits if shorter.`;
+    const POWER_WORDS = { FOURTH: 'fourth', FIFTH: 'fifth', SIXTH: 'sixth', SEVENTH: 'seventh', EIGHTH: 'eighth', NINTH: 'ninth', TENTH: 'tenth', ELEVENTH: 'eleventh', THIRTEENTH: 'thirteenth', SEVENTEENTH: 'seventeenth', NINETEENTH: 'nineteenth' };
+    for (const [key, word] of Object.entries(POWER_WORDS)) KNOWN[`${key}_POWER`] = nearestOf(`${word} power`);
+    const CONFIRMED = new Set(Object.keys(KNOWN));
+
+    const splitId = id => {
+      const m = /^(NEG_)?(?:DEC_AT_(\d+)_|DEC_)?(.*)$/.exec(id);
+      return { neg: !!m[1], at: m[2] ? Number(m[2]) : 0, decimal: /^(?:NEG_)?DEC_/.test(id), base: m[3] };
+    };
+    const wordOf = badge => String(badge.label ?? '').replace(/ Magnitude$| Number$/i, '').replace(/^Decimal /, '').toLowerCase();
+    // The rule of one plain badge, in the game's wording: known from real jars, or worked out from its description.
+    const baseSentence = (base, badge) => {
+      if (KNOWN[base]) return { text: KNOWN[base], sure: true };
+      if (/^DECIMAL_CROSS_/.test(base)) return { text: GENERIC, sure: true };
+      if (base === 'DUALITY') return { text: 'Keeps 2 kinds of digit: later kinds become its first digit, or end repeats new digits (adds random digits if shorter).', sure: false };
+      const run = /^CONTIGUOUS_(TRIPS|QUADS|FIVES)$/.exec(base);
+      if (run) { const n = { TRIPS: 3, QUADS: 4, FIVES: 5 }[run[1]]; const word = Object.keys(ORDINAL).find(key => ORDINAL[key] === n); return { text: `Copies the ${word}-to-last digit before the point onto the last ${n - 1} (adds random digits if shorter).`, sure: false }; }
+      if (/^POLYGON_/.test(base)) return { text: nearestOf(`${wordOf(badge).replace(/ magnitude$/, '')} number`), sure: true };
+      const description = String(get(base)?.description ?? badge.description ?? '');
+      let m;
+      if ((m = /^Has exactly (one|two|three|four|five|six|seven|eight|nine) digits?\.$/.exec(description))) return { text: COUNT_WORD[m[1]] === 1 ? KNOWN.ONE_DIGIT : `Keeps ${COUNT_WORD[m[1]]} digits before the point: cuts the extra ones, or adds random digits if shorter.`, sure: false };
+      if (/^Ends in a zero\.$/.test(description)) return { text: 'Writes 0 over the last digit before the point.', sure: false };
+      if ((m = /^Ends in (?:a |")?(\d+)"?\.$/.exec(description))) return { text: `Writes ${m[1]} over the last ${m[1].length} digits before the point (adds digits if shorter).`, sure: false };
+      if ((m = /^Ends in (double|triple|four|five) zeros\.$/.exec(description))) { const n = { double: 2, triple: 3, four: 4, five: 5 }[m[1]]; return { text: `Writes ${'0'.repeat(n)} over the last ${n} digits before the point (adds digits if shorter).`, sure: false }; }
+      if ((m = /^Contains "(\d+)"\.$/.exec(description))) return { text: `Writes ${m[1]} over the last ${m[1].length} digits before the point (adds digits if shorter).`, sure: false };
+      if ((m = /^Contains exactly one "(\d)"\.$/.exec(description))) return { text: `Keeps one ${m[1]}: turns each extra ${m[1]} after the first into the next digit, or writes a ${m[1]} over the last digit if there is none.`, sure: false };
+      if ((m = /^Exactly "(\d+)"\.$/.exec(description)) || (m = /^Exactly (\d+)[:.]/.exec(description))) return { text: `Becomes exactly ${m[1]}, keeping decimals and imaginary part.`, sure: false };
+      if ((m = /^The number (zero|one|two|three|four|five|six|seven|eight|nine)\.$/.exec(description))) return { text: `Becomes exactly ${['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'].indexOf(m[1])}, keeping decimals and imaginary part.`, sure: false };
+      if (/^HOMOGENEOUS$/.test(base)) return { text: 'Turns every digit before the point into its first digit.', sure: false };
+      if (/^(PRIME|EMIRP_MAGNITUDE|SAFE_PRIME_MAGNITUDE|HAPPY_MAGNITUDE|HAPPY_PRIME_MAGNITUDE)$/.test(base)) return { text: nextOf(`${wordOf(badge)} number`), sure: false };
+      if (/^(SIGNED_|.*_POWER$|FACTORIAL$|PRONIC$|PERFECT_NUMBER$|OUROBOROS$|HYPER_)/.test(base)) return { text: nearestOf(`${wordOf(badge)} number`, /^SIGNED_/.test(base)), sure: false };
+      return { text: GENERIC, sure: false };
+    };
+    const decimalClause = text => text
+      .replace(/^Becomes the nearest (.+?), keeping any minus sign, decimals and imaginary part\.$/, 'turns its decimals into the nearest $1.')
+      .replace(/^Becomes the nearest (.+?), keeping decimals and imaginary part \(not below zero\)\.$/, 'turns its decimals into the nearest $1 (not below zero).')
+      .replace(/digits before the point/g, 'decimals').replace(/digit before the point/g, 'decimal')
+      .replace(/^Turns each repeated digit/, 'Turns each repeated decimal').replace(/^Lowers every digit/, 'Lowers every decimal').replace(/^Rounds every digit/, 'Rounds every decimal')
+      .replace(/^./, c => c.toLowerCase());
+    // The sentence the game shows on a jar of this badge.
+    const sentenceFor = badge => {
+      const { neg, at, decimal, base } = splitId(badge.id);
+      const { text, sure } = baseSentence(base, badge);
+      if (text === GENERIC) return { text, sure };
+      let sentence = text;
+      if (neg && sentence.endsWith(PLAIN_TAIL)) sentence = sentence.slice(0, -PLAIN_TAIL.length) + SIGNED_TAIL;
+      if (/^Turns every decimal into 0\./.test(sentence)) return { text: sentence, sure };
+      if (decimal) {
+        const clause = decimalClause(sentence);
+        sentence = at ? `With ${at} decimals (cuts extras or adds random digits), ${clause}` : `With at most 2 decimals (cuts extras), ${clause}`;
+      }
+      return { text: sentence, sure };
+    };
+
+    // ----- numbers -----
+    const parseNumber = text => { const m = /^([-−+]?)(\d+)(?:\.(\d+))?$/.exec(text); return m ? { sign: m[1], whole: m[2], dec: m[3] ?? '' } : null; };
+    const levenshtein = (a, b) => {
+      let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+      for (let i = 1; i <= a.length; i++) {
+        const next = [i];
+        for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+        row = next;
+      }
+      return row[b.length];
+    };
+    const memo = new Map();
+    const evaluate = text => {
+      if (memo.has(text)) return memo.get(text);
+      let result = null;
+      try {
+        const analysis = analyseNumber(text);
+        const ep = Number(analysis?.ep);
+        if (Array.isArray(analysis?.badges) && Number.isFinite(ep)) result = { number: String(analysis.number ?? text), ep, badges: new Set(analysis.badges.map(String)) };
+      } catch { /* not a number the game can read */ }
+      memo.set(text, result);
+      return result;
+    };
     const splitTarget = (shown, part) => {
       const text = shown.replace(/\s+/g, '');
       const m = /^([-−+]?\d+(?:\.\d+)?)?((?:[+\-−]?\d+(?:\.\d+)?[ijk])+)$/.exec(text);
@@ -341,302 +404,333 @@ export async function jarInPage(op, input = {}) {
       }
       return real ? { base: real, prefix: '', suffix: tail } : { base: '0', prefix: '', suffix: /^[+\-−]/.test(tail) ? tail : '+' + tail };
     };
-    const search = async (s, radius, wanted, part = 0) => {
-      const started = Date.now();
+
+    // ----- rules that rewrite digits -----
+    let seed = 1;
+    let usedRandom = false;
+    const randomDigits = count => {
+      usedRandom = true;
+      let out = '';
+      for (let i = 0; i < count; i++) { seed = (seed * 1664525 + 1013904223) % 4294967296; out += String(Math.floor((seed / 4294967296) * 10)); }
+      return out;
+    };
+    const lastDigits = (w, k, text) => (w.length >= k ? w.slice(0, w.length - k) + text : text);
+    const PRIME_DIGITS = new Set([2, 3, 5, 7]);
+    const COMPOSITE_DIGITS = new Set([4, 6, 8, 9]);
+    const nearestIn = (digit, allowed) => allowed.reduce((best, a) => (Math.abs(a - digit) < Math.abs(best - digit) ? a : best), allowed[0]);
+    // [wording, how to make the function] - each function turns the digits of one part into new digits.
+    const DIGIT_RULES = [
+      [/^Keeps only the first digit before the point\.$/, () => w => w.slice(0, 1)],
+      [/^Keeps (\d+) digits before the point: cuts the extra ones, or adds random digits if shorter\.$/, m => w => (w.length >= +m[1] ? w.slice(0, +m[1]) : w + randomDigits(+m[1] - w.length))],
+      [/^Writes (\d+) nines over the last (\d+) digits before the point/, m => w => lastDigits(w, +m[2], '9'.repeat(+m[1]))],
+      [/^Writes an? (\d) over the last digit before the point\./, m => w => lastDigits(w, 1, m[1])],
+      [/^Writes (\d+) over the last (\d+) digits before the point/, m => w => lastDigits(w, +m[2], m[1])],
+      [/^Copies the first digit before the point onto the last(?: (\d+))? /, m => w => {
+        const k = m[1] ? +m[1] : 1;
+        const x = w.length > k ? w : w + randomDigits(k + 1 - w.length);
+        return x.slice(0, x.length - k) + x[0].repeat(k);
+      }],
+      [/^Copies the (second|third|fourth|fifth|sixth|seventh|eighth|ninth)-to-last digit before the point onto the last(?: (\d+))? /, m => w => {
+        const n = ORDINAL[m[1]];
+        const k = m[2] ? +m[2] : 1;
+        const x = w.length >= n ? w : randomDigits(n - w.length) + w;
+        return x.slice(0, x.length - k) + x[x.length - n].repeat(k);
+      }],
+      [/^Copies the (\d+) digits before the point before the last (\d+) onto them, in reverse/, m => w => {
+        const a = +m[1], b = +m[2];
+        const x = w.length >= a + b ? w : randomDigits(a + b - w.length) + w;
+        return x.slice(0, x.length - b) + [...x.slice(x.length - b - a, x.length - b)].reverse().join('').slice(0, b);
+      }],
+      [/^Mirrors the first half of its digits before the point onto the second half/, () => w => {
+        if (w.length < 2) return w;
+        const half = Math.ceil(w.length / 2);
+        return w.slice(0, half) + [...w.slice(0, Math.floor(w.length / 2))].reverse().join('');
+      }],
+      [/^Turns each repeated digit before the point into the smallest digit not used yet/, () => w => {
+        const used = new Set(w.split('').filter((ch, i) => w.indexOf(ch) === i));
+        const seen = new Set();
+        return [...w].map(ch => {
+          if (!seen.has(ch)) { seen.add(ch); return ch; }
+          const free = [...'0123456789'].find(d => !used.has(d));
+          if (free === undefined) return ch;
+          used.add(free);
+          return free;
+        }).join('');
+      }],
+      [/^Keeps (\d+) kinds of digit: later kinds become its first digit, or end repeats new digits/, m => w => {
+        const k = +m[1];
+        const order = [...new Set(w)];
+        if (order.length > k) { const keep = new Set(order.slice(0, k)); return [...w].map(ch => (keep.has(ch) ? ch : w[0])).join(''); }
+        const digits = [...w];
+        const used = new Set(digits);
+        let need = k - used.size;
+        for (let i = digits.length - 1; i > 0 && need > 0; i--) {
+          if (digits.indexOf(digits[i]) === i) continue;
+          const free = [...'0123456789'].find(d => !used.has(d));
+          if (free === undefined) break;
+          digits[i] = free; used.add(free); need--;
+        }
+        return digits.join('') + (need > 0 ? randomDigits(need) : '');
+      }],
+      [/^Sets the last digit before the point to the first plus 1 \(minus 1 after a 9\)/, () => w => {
+        const x = w.length > 1 ? w : w + randomDigits(1);
+        const first = Number(x[0]);
+        return x.slice(0, -1) + String(first === 9 ? 8 : first + 1);
+      }],
+      [/^Raises the last digit before the point by 1\./, () => w => w.slice(0, -1) + String((Number(w.slice(-1)) + 1) % 10)],
+      [/^Makes the last (\d+) digits before the point count up by 1 from the one before \(down near 9\)/, m => w => {
+        const n = +m[1];
+        const x = w.length > n ? w : randomDigits(n + 1 - w.length) + w;
+        let prev = Number(x[x.length - n - 1]);
+        // Counts up, or down when there is no room above (near 9).
+        const step = prev + n <= 9 ? 1 : -1;
+        let tail = '';
+        for (let i = 0; i < n; i++) { prev = Math.min(9, Math.max(0, prev + step)); tail += prev; }
+        return x.slice(0, x.length - n) + tail;
+      }],
+      [/^Sorts its digits before the point from low to high, dropping repeats and a 0\./, () => w => [...new Set(w)].filter(d => d !== '0').sort().join('') || '1'],
+      [/^Lowers every digit before the point above (\d) to \1\./, m => w => [...w].map(ch => (Number(ch) > +m[1] ? m[1] : ch)).join('')],
+      [/^Rounds every digit before the point to the nearest 0, 3, 6 or 9 \(never a leading 0\)\./, () => w => [...w].map((ch, i) => { const d = nearestIn(Number(ch), [0, 3, 6, 9]); return String(i === 0 && d === 0 && w.length > 1 ? 3 : d); }).join('')],
+      [/^Changes each digit before the point to the nearest one that switches between prime/, () => w => {
+        let prevPrime = null;
+        return [...w].map(ch => {
+          const d = Number(ch);
+          let pool;
+          if (prevPrime === null) pool = PRIME_DIGITS.has(d) || COMPOSITE_DIGITS.has(d) ? [d] : [2, 3, 5, 7, 4, 6, 8, 9];
+          else pool = prevPrime ? [...COMPOSITE_DIGITS] : [...PRIME_DIGITS];
+          const next = nearestIn(d, pool);
+          prevPrime = PRIME_DIGITS.has(next);
+          return String(next);
+        }).join('');
+      }],
+      [/^Makes its digits(?: before the point)? read the same upside down by mirroring the first half/, () => w => {
+        const flip = { 0: '0', 1: '1', 8: '8', 6: '9', 9: '6' };
+        const near = { 2: '1', 3: '1', 4: '6', 5: '6', 7: '8' };
+        const half = Math.floor(w.length / 2);
+        const first = [...w.slice(0, half)].map(ch => (flip[ch] !== undefined ? ch : near[ch]));
+        const middle = w.length % 2 ? [flip[w[half]] === w[half] ? w[half] : (near[w[half]] === '6' ? '8' : near[w[half]] ?? '1')] : [];
+        return first.join('') + middle.join('') + [...first].reverse().map(ch => flip[ch]).join('');
+      }],
+      [/^Turns every decimal into 0\./, () => w => '0'.repeat(w.length)],
+      [/^Turns each (\d) into (\d), then writes an? (\d) over the last digit before the point\./, m => w => lastDigits([...w].map(ch => (ch === m[1] ? m[2] : ch)).join(''), 1, m[3])],
+      [/^Turns every digit before the point into its first digit\./, () => w => w[0].repeat(w.length)],
+      [/^Keeps one (\d): turns each extra \1 after the first into the next digit, or writes a \1 over the last digit if there is none\./, m => w => {
+        let seen = false;
+        const x = [...w].map(ch => { if (ch !== m[1]) return ch; if (!seen) { seen = true; return ch; } return String((Number(ch) + 1) % 10); }).join('');
+        return seen ? x : x.slice(0, -1) + m[1];
+      }],
+    ];
+    // What a sentence asks for: { kind, ... } or null (nothing the checker can follow).
+    const compile = sentence => {
+      let m;
+      if (sentence === GENERIC) return { kind: 'generic' };
+      if (/^Turns every decimal into 0\.$/.test(sentence)) return { kind: 'digits', fn: w => '0'.repeat(w.length), decimals: { atMost: true, n: Infinity }, writes: false };
+      if ((m = /^Becomes the nearest (.+?), keeping (any minus sign, )?decimals and imaginary part(?: \(not below zero\))?\.$/.exec(sentence))) return { kind: 'nearest', signed: !!m[2] };
+      if (/^Counts up to the next .+, keeping any minus sign, decimals and imaginary part\.$/.test(sentence)) return { kind: 'next' };
+      if ((m = /^Becomes exactly (\d+), keeping decimals and imaginary part\.$/.exec(sentence))) return { kind: 'exact', value: m[1] };
+      let decimals = null;
+      let clause = sentence;
+      if ((m = /^With (at most )?(\d+) decimals \((?:cuts extras|cuts extras or adds random digits)\), (.+)$/.exec(sentence))) {
+        decimals = { atMost: !!m[1], n: +m[2] };
+        clause = m[3];
+        if (/^turns its decimals into the nearest (.+?)(?: \(not below zero\))?\.$/.test(clause)) return { kind: 'nearestDecimals', decimals };
+        clause = clause.replace(/\bdecimals\b/g, 'digits before the point').replace(/\bdecimal\b/g, 'digit before the point').replace(/^./, c => c.toUpperCase());
+      }
+      for (const [pattern, make] of DIGIT_RULES) {
+        const hit = pattern.exec(clause);
+        if (hit) return { kind: 'digits', fn: make(hit), decimals, writes: /^(Writes|Copies)\b/.test(clause) };
+      }
+      return null;
+    };
+
+    // ----- the numbers a jar can count to or step towards -----
+    const bitLength = n => n.toString(2).length;
+    const isqrt = n => { if (n < 2n) return n; let x = 1n << BigInt((bitLength(n) + 1) >> 1); for (;;) { const y = (x + n / x) >> 1n; if (y >= x) return x; x = y; } };
+    const iroot = (n, k) => {
+      if (n < 2n) return n;
+      const K = BigInt(k);
+      let x = 1n << BigInt(Math.ceil(bitLength(n) / k));
+      for (;;) { const y = ((K - 1n) * x + n / x ** (K - 1n)) / K; if (y >= x) return x; x = y; }
+    };
+    // Values of the sparse families (powers, polygonal numbers, Fibonacci ...) just below and above w.
+    const sparseAround = w => {
+      const out = new Set();
+      const keep = v => { if (v >= 0n) out.add(v); };
+      const nearIn = (generate, cap = 400) => { let prev = null; let n = 0; for (const v of generate()) { if (v >= w) { if (prev !== null) keep(prev); keep(v); return; } prev = v; if (++n > cap) return; } if (prev !== null) keep(prev); };
+      for (let k = 2; k <= 40; k++) { const r = iroot(w, k); for (let d = -1n; d <= 2n; d++) if (r + d >= 0n) keep((r + d) ** BigInt(k)); }
+      for (const b of [2n, 3n, 5n, 6n, 7n, 10n, 11n, 12n, 13n]) nearIn(function* () { let v = 1n; for (;;) { yield v; v *= b; } }, 260);
+      for (let sides = 3n; sides <= 40n; sides++) { const k0 = isqrt((2n * w) / (sides - 2n) + 1n); for (let d = -2n; d <= 2n; d++) { const k = k0 + d; if (k >= 1n) keep((k * ((sides - 2n) * k - (sides - 4n))) / 2n); } }
+      const t0 = iroot(6n * w, 3); for (let d = -2n; d <= 2n; d++) { const k = t0 + d; if (k >= 0n) keep((k * (k + 1n) * (k + 2n)) / 6n); }
+      const p0 = isqrt(w); for (let d = -2n; d <= 2n; d++) { const k = p0 + d; if (k >= 0n) keep(k * (k + 1n)); }
+      nearIn(function* () { let a = 0n, b = 1n; for (;;) { yield a; [a, b] = [b, a + b]; } });
+      nearIn(function* () { let a = 0n, b = 1n; for (;;) { yield a; [a, b] = [b, 2n * b + a]; } });
+      nearIn(function* () { let a = 2n, b = 1n; for (;;) { yield a; [a, b] = [b, a + b]; } });
+      nearIn(function* () { let c = 1n; for (let n = 0n; ; n++) { yield c; c = (c * 2n * (2n * n + 1n)) / (n + 2n); } });
+      nearIn(function* () { let row = [1n]; for (;;) { yield row[0]; const next = [row[row.length - 1]]; for (const v of row) next.push(next[next.length - 1] + v); row = next; } }, 60);
+      nearIn(function* () { let v = 1n; for (let p = 2n; ; p++) { let prime = true; for (let q = 2n; q * q <= p; q++) if (p % q === 0n) { prime = false; break; } if (prime) { v *= p; yield v; } } });
+      nearIn(function* () { for (let k = 1n; ; k++) yield 2n ** k - 1n; });
+      nearIn(function* () { for (let k = 0n; k < 9n; k++) yield 2n ** (2n ** k) + 1n; }, 12);
+      nearIn(function* () { let f = 1n; for (let k = 1n; ; k++) { f *= k; yield f; } });
+      nearIn(function* () { for (let k = 1n; ; k++) yield (10n ** k - 1n) / 9n; });
+      nearIn(function* () { for (let k = 1n; ; k++) yield k ** k; }, 60);
+      for (const v of [6n, 28n, 496n, 8128n, 33550336n, 8589869056n, 137438691328n, 2305843008139952128n]) if (v >= w / 2n && v <= w * 2n + 10n) keep(v);
+      return out;
+    };
+
+    // ----- the three searches shared by every badge -----
+    // Each tries numbers once, asks the game what they earn, and remembers the first number that earns a badge.
+    const scanNearest = async (target, want, reach = 60) => {
       const found = new Map();
-      let complete = true;
-      const target = splitTarget(s.shown, part);
+      const p = parseNumber(target.base);
+      if (!p) return found;
+      const W = BigInt(p.whole);
+      const gaps = new Map();
+      const add = v => { if (v >= 0n && v !== W) gaps.set(v, v > W ? v - W : W - v); };
+      for (const v of sparseAround(W)) add(v);
+      for (let k = 1n; k <= BigInt(reach); k++) { add(W - k); add(W + k); }
+      const ordered = [...gaps.entries()].sort((a, b) => (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : a[0] < b[0] ? -1 : 1));
+      let n = 0;
+      for (const [v] of ordered) {
+        const text = target.prefix + p.sign + v.toString() + (p.dec ? '.' + p.dec : '') + target.suffix;
+        const r = evaluate(text);
+        if (r) for (const id of r.badges) if (want(id) && !found.has(id)) found.set(id, { number: r.number, ep: r.ep });
+        if (++n % 100 === 0) await pause();
+      }
+      return found;
+    };
+    const scanNearestDecimals = async (target, want, limit) => {
+      const found = new Map();
+      const p = parseNumber(target.base);
+      if (!p || !p.dec) return found;
+      const dec = p.dec.slice(0, limit);
+      const top = 10n ** BigInt(dec.length);
+      const D = BigInt(dec);
+      const gaps = new Map();
+      const add = v => { if (v >= 0n && v < top && v !== D) gaps.set(v, v > D ? v - D : D - v); };
+      for (const v of sparseAround(D)) add(v);
+      for (let k = 1n; k <= 60n; k++) { add(D - k); add(D + k); }
+      const ordered = [...gaps.entries()].sort((a, b) => (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : a[0] < b[0] ? -1 : 1));
+      for (const [v] of ordered) {
+        const text = target.prefix + p.sign + p.whole + '.' + v.toString().padStart(dec.length, '0') + target.suffix;
+        const r = evaluate(text);
+        if (r) for (const id of r.badges) if (want(id) && !found.has(id)) found.set(id, { number: r.number, ep: r.ep });
+      }
+      return found;
+    };
+    const scanNext = async (target, want) => {
+      const found = new Map();
+      const p = parseNumber(target.base);
+      if (!p) return found;
+      const W = BigInt(p.whole);
+      const started = Date.now();
+      for (let k = 1n; k <= 4000n; k++) {
+        const text = target.prefix + p.sign + (W + k).toString() + (p.dec ? '.' + p.dec : '') + target.suffix;
+        const r = evaluate(text);
+        if (r) for (const id of r.badges) if (want(id) && !found.has(id)) found.set(id, { number: r.number, ep: r.ep });
+        if (k % 100n === 0n) { await pause(); if (Date.now() - started > 2000) break; }
+      }
+      return found;
+    };
+    // "Changes your number as little as possible": up to 180 small digit changes, the point and sign kept.
+    const scanGeneric = async (target, want) => {
+      const found = new Map();
       const base = target.base;
-      const compose = piece => target.prefix + piece + target.suffix;
-      const budget = wanted ? 3500 : BUDGET_MS;
-      // A power or magnitude is found by the nearest-number walk below, so the digit search is skipped for it.
-      const onlyNearest = !!wanted && [...wanted].every(id => isNearest(id));
-      const plain = /^([-−+]?)(\d+)(?:\.(\d+))?$/.exec(base);
-      const asValue = text => Number(text.replace('−', '-'));
-      const startValue = plain ? asValue(base) : 0;
-      const startShape = shapeOf(base);
-      const startLengths = plain ? [plain[2].length, (plain[3] ?? '').length] : [0, 0];
-      const keepsShape = (kind, text) => {
-        const m = /^[-−+]?(\d+)(?:\.(\d+))?$/.exec(text);
-        if (!m) return false;
-        const limit = kind === 'HETEROGENEOUS' ? 10 : Infinity;
-        return m[1].length === Math.min(startLengths[0], limit) && (m[2] ?? '').length === Math.min(startLengths[1], limit);
+      const sign = /^[-−+]/.test(base) ? base[0] : '';
+      const body = base.slice(sign.length);
+      const spots = [...body].flatMap((ch, i) => (/\d/.test(ch) ? [i] : []));
+      const original = BigInt(body.replace('.', ''));
+      const candidates = [];
+      const change = (text, edits) => {
+        if (/^0\d/.test(text)) return;
+        candidates.push({ text, edits, gap: ((x, y) => (x > y ? x - y : y - x))(BigInt(text.replace('.', '')), original) });
       };
-      const evaluate = candidate => {
-        try {
-          const analysis = analyseNumber(compose(candidate));
-          const ep = Number(analysis?.ep);
-          return Array.isArray(analysis?.badges) && Number.isFinite(ep) ? { number: String(analysis.number ?? compose(candidate)), ep, badges: analysis.badges.map(String) } : null;
-        } catch { return null; }
+      for (const i of spots) for (let d = 0; d <= 9; d++) if (String(d) !== body[i]) change(body.slice(0, i) + d + body.slice(i + 1), 1);
+      candidates.sort((a, b) => (a.gap < b.gap ? -1 : a.gap > b.gap ? 1 : 0));
+      let list = candidates.slice(0, 180);
+      if (list.length < 180) {
+        const doubles = [];
+        for (let a = 0; a < spots.length; a++) for (let b = a + 1; b < spots.length; b++) for (let da = 0; da <= 9; da++) for (let db = 0; db <= 9; db++) {
+          if (String(da) === body[spots[a]] || String(db) === body[spots[b]]) continue;
+          const chars = [...body]; chars[spots[a]] = String(da); chars[spots[b]] = String(db);
+          const text = chars.join('');
+          if (/^0\d/.test(text)) continue;
+          doubles.push({ text, edits: 2, gap: ((x, y) => (x > y ? x - y : y - x))(BigInt(text.replace('.', '')), original) });
+        }
+        doubles.sort((a, b) => (a.gap < b.gap ? -1 : a.gap > b.gap ? 1 : 0));
+        list = list.concat(doubles.slice(0, 180 - list.length));
+      }
+      list.sort((a, b) => a.edits - b.edits || (a.gap < b.gap ? -1 : a.gap > b.gap ? 1 : 0));
+      for (const c of list) {
+        const r = evaluate(target.prefix + sign + c.text + target.suffix);
+        if (r) for (const id of r.badges) if (want(id) && !found.has(id)) found.set(id, { number: r.number, ep: r.ep });
+      }
+      return found;
+    };
+
+    // The result of one jar on one number, or null when the jar would stay full.
+    const makeRewriter = (s, part) => {
+      const target = splitTarget(s.shown, part);
+      const p = parseNumber(target.base);
+      const compose = (sign, whole, dec) => target.prefix + sign + whole + (dec ? '.' + dec : '') + target.suffix;
+      const shared = { nearest: null, nearestDec: new Map(), next: null, generic: null };
+      const wantFrom = jobs => id => jobs.has(id);
+      // Digit rules: a few random tries when the rule adds random digits.
+      const runDigits = (rule, badge) => {
+        if (!p) return null;
+        const results = [];
+        for (let attempt = 0; attempt < 6; attempt++) {
+          seed = 7919 * (attempt + 1);
+          usedRandom = false;
+          let whole = p.whole;
+          let dec = p.dec;
+          if (rule.decimals) {
+            if (!dec) return null;
+            const { atMost, n } = rule.decimals;
+            dec = dec.length > n ? dec.slice(0, n) : dec;
+            if (!atMost && dec.length < n) dec += randomDigits(n - dec.length);
+            dec = rule.fn(dec);
+          } else whole = rule.fn(whole);
+          if (!/^(0|[1-9]\d*)$/.test(whole)) return null;
+          const text = compose(p.sign, whole, dec);
+          const r = evaluate(text);
+          if (r?.badges.has(badge.id) && text !== s.shown.replace(/\s+/g, '')) results.push({ number: r.number, ep: r.ep, random: usedRandom });
+          if (!usedRandom) break;
+        }
+        if (!results.length) return null;
+        results.sort((a, b) => a.ep - b.ep);
+        return results[Math.floor(results.length / 2)];
       };
-      const commonStart = text => { let at = 0; while (at < text.length && text[at] === base[at]) at++; return at; };
-      const consider = (candidate, edits, soft) => {
-        const result = evaluate(candidate);
-        if (!result) return;
-        const rank = -commonStart(candidate);
-        const dist = plain ? Math.abs(asValue(candidate) - startValue) : 0;
-        for (const id of result.badges) {
-          if (s.have.has(id) || (wanted && !wanted.has(id))) continue;
-          if (plain && isElement(id) && shapeOf(candidate) !== startShape) continue;
-          if (plain && isKeepLength(id) && !keepsShape(baseId(id), candidate)) continue;
-          // Ranking keeps to rewrites whose added or changed digits stay within the search depth (removals are free).
-          // Heterogeneous and Homogeneous are exempt: on a long number they have to change many digits.
-          if (!wanted && soft > radius && !isKeepLength(id)) continue;
-          const entry = { number: result.number, ep: result.ep, edits, soft, rank, dist };
-          if (better(entry, found.get(id))) found.set(id, entry);
+      const prepare = async (jobs) => {
+        // jobs: Map(badge id -> compiled rule), run each shared search once for the badges that need it.
+        const kinds = k => new Set([...jobs].filter(([, rule]) => rule.kind === k).map(([id]) => id));
+        const nearest = kinds('nearest');
+        if (nearest.size && !shared.nearest) shared.nearest = await scanNearest(target, wantFrom(nearest));
+        const nearestDec = [...jobs].filter(([, rule]) => rule.kind === 'nearestDecimals');
+        for (const limit of new Set(nearestDec.map(([, rule]) => (rule.decimals.atMost ? rule.decimals.n : rule.decimals.n)))) {
+          const ids = new Set(nearestDec.filter(([, rule]) => rule.decimals.n === limit).map(([id]) => id));
+          if (ids.size && !shared.nearestDec.has(limit)) shared.nearestDec.set(limit, await scanNearestDecimals(target, wantFrom(ids), limit));
         }
+        const next = kinds('next');
+        if (next.size && !shared.next) shared.next = await scanNext(target, wantFrom(next));
+        const generic = new Set([...jobs].filter(([, rule]) => rule.kind === 'generic' || !rule.writes).map(([id]) => id));
+        if (generic.size && !shared.generic) shared.generic = await scanGeneric(target, wantFrom(generic));
       };
-      // Whole in Disguise: every fractional digit becomes zero, however many there are.
-      if (plain && /\.\d/.test(base)) {
-        const zeroed = base.replace(/(\d)\.(\d+)/g, (_, whole, digits) => `${whole}.${'0'.repeat(digits.length)}`);
-        const changed = [...base].filter((ch, i) => ch !== zeroed[i]).length;
-        if (changed) consider(zeroed, changed, changed);
-      }
-      const seen = new Set([base]);
-      const buckets = [[{ text: base, soft: 0 }]];
-      const valid = text => (plain ? /^[-−+]?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(text) : !/^[-−+]?0\d/.test(text));
-      const add = (text, cost, soft) => {
-        if (seen.has(text) || !valid(text)) return;
-        seen.add(text);
-        (buckets[cost] ??= []).push({ text, soft });
-        consider(text, cost, soft);
+      const apply = (badge, rule) => {
+        const own = s.shown.replace(/\s+/g, '');
+        const neg = !!p && p.sign !== '' && /^[-−]/.test(p.sign);
+        let hit = null;
+        if (rule.kind === 'nearest') hit = neg && !rule.signed ? null : shared.nearest?.get(badge.id) ?? null;
+        else if (rule.kind === 'nearestDecimals') hit = shared.nearestDec.get(rule.decimals.n)?.get(badge.id) ?? null;
+        else if (rule.kind === 'next') hit = shared.next?.get(badge.id) ?? null;
+        else if (rule.kind === 'exact') {
+          if (p) { const text = compose(p.sign, rule.value, p.dec); const r = evaluate(text); if (r?.badges.has(badge.id) && text !== own) hit = { number: r.number, ep: r.ep }; }
+        } else if (rule.kind === 'digits') hit = runDigits(rule, badge);
+        else if (rule.kind === 'generic') hit = shared.generic?.get(badge.id) ?? null;
+        // A rule that did not work falls back to the small changes, never for a badge that writes digits over the end.
+        if (!hit && rule.kind !== 'generic' && !rule.writes) hit = shared.generic?.get(badge.id) ?? null;
+        return hit && hit.number !== own ? { ...hit, edits: levenshtein(target.base, parseNumber(splitTarget(hit.number, part).base) ? splitTarget(hit.number, part).base : hit.number) } : null;
       };
-      function* neighbours(text, op) {
-        for (let i = 0; i < text.length; i++) {
-          if (op === 'ins') {
-            for (let digit = 0; digit <= 9; digit++) yield text.slice(0, i) + digit + text.slice(i);
-          } else if (/\d/.test(text[i])) {
-            if (op === 'del') yield text.slice(0, i) + text.slice(i + 1);
-            else for (let digit = 0; digit <= 9; digit++) if (String(digit) !== text[i]) yield text.slice(0, i) + digit + text.slice(i + 1);
-          }
-        }
-        if (op === 'ins') for (let digit = 0; digit <= 9; digit++) yield text + digit;
-      }
-      let calls = 0;
-      const timeUp = async limit => {
-        if (++calls % 200) return false;
-        await pause();
-        return Date.now() - started > limit;
-      };
-      // Longer cuts: any digits of one part left out (when it is short enough to try them all), or the end of
-      // each part cut off. "Single digit" turns 573951.678 into 5.678 this way.
-      const deep = [];
-      if (plain) {
-        const [, sign, whole, decimals = ''] = plain;
-        const keeps = (digits, prefixOnly) => {
-          const out = new Set();
-          for (let keep = 1; keep < digits.length; keep++) out.add(digits.slice(0, keep));
-          if (!prefixOnly && digits.length <= 9) {
-            for (let mask = 1; mask < (1 << digits.length) - 1; mask++) {
-              let text = '';
-              for (let i = 0; i < digits.length; i++) if (mask & (1 << i)) text += digits[i];
-              out.add(text);
-            }
-          }
-          return [...out];
-        };
-        const pairs = [];
-        for (const w of keeps(whole, false)) pairs.push([w, decimals]);
-        if (decimals) for (const d of keeps(decimals, false)) pairs.push([whole, d]);
-        if (decimals) for (const w of keeps(whole, true)) for (const d of keeps(decimals, true)) pairs.push([w, d]);
-        for (const [w, d] of pairs) {
-          const cost = whole.length - w.length + decimals.length - d.length;
-          const text = sign + w + (d ? '.' + d : '');
-          if (cost > 0 && !seen.has(text) && valid(text)) { deep.push({ text, cost }); add(text, cost, 0); }
-        }
-      }
-      // Rules read from the badges' own descriptions ("Exactly 1984", "Contains 666", "Ends in 99", "Contains
-      // exactly one 1", only digits 0 to 4 ...). The digit search cannot reach those when many digits must
-      // change, so the number is built directly and the game's scoring says what it has.
-      if (plain && !onlyNearest) {
-        const [, sign, whole, decimals = ''] = plain;
-        const ruleSet = { exact: new Set(), contains: new Set(), suffix: new Set(), one: new Set() };
-        for (const [id, entry] of rules_) {
-          if (wanted && ![...wanted].some(name => name.replace(/^(NEG_)?(DEC_AT_\d+_|DEC_)/, '') === id)) continue;
-          for (const key of Object.keys(ruleSet)) entry[key].forEach(value => ruleSet[key].add(value));
-        }
-        const levenshtein = (a, b) => {
-          let row = Array.from({ length: b.length + 1 }, (_, i) => i);
-          for (let i = 1; i <= a.length; i++) {
-            const next = [i];
-            for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-            row = next;
-          }
-          return row[b.length];
-        };
-        const variantsOf = part => {
-          const out = new Set();
-          const digits = [...part];
-          for (const text of ruleSet.exact) out.add(text);
-          for (const text of ruleSet.contains) {
-            for (let at = 0; at + text.length <= part.length; at++) out.add(part.slice(0, at) + text + part.slice(at + text.length));
-            for (let at = 0; at <= part.length; at++) out.add(part.slice(0, at) + text + part.slice(at));
-          }
-          for (const text of ruleSet.suffix) {
-            if (part.length > text.length) out.add(part.slice(0, part.length - text.length) + text);
-            out.add(part + text);
-            out.add(text);
-          }
-          for (const digit of ruleSet.one) {
-            if (digits.filter(ch => ch === digit).length < 2) continue;
-            let seenOne = false;
-            out.add(digits.filter(ch => ch !== digit || (!seenOne && (seenOne = true))).join(''));
-            for (const step of [1, 9]) {
-              seenOne = false;
-              out.add(digits.map(ch => (ch !== digit || (!seenOne && (seenOne = true)) ? ch : String((Number(digit) + step) % 10))).join(''));
-            }
-          }
-          for (const allowed of [[0, 1, 2, 3, 4], [5, 6, 7, 8, 9], [0, 1], [1, 2, 3, 4, 5, 6, 7, 8, 9], [0, 3, 6, 9]]) {
-            const near = digit => allowed.reduce((best, a) => (Math.abs(a - digit) < Math.abs(best - digit) ? a : best), allowed[0]);
-            out.add(digits.map(ch => (allowed.includes(Number(ch)) ? ch : String(near(Number(ch))))).join(''));
-            out.add(digits.filter(ch => allowed.includes(Number(ch))).join(''));
-          }
-          if (digits.length > 1) {
-            const counts = new Map();
-            for (const ch of digits) counts.set(ch, (counts.get(ch) ?? 0) + 1);
-            const common = [...counts.entries()].sort((a, b) => b[1] - a[1] || Number(a[0]) - Number(b[0]))[0][0];
-            out.add(common.repeat(digits.length));
-            out.add(digits.map(ch => (Number(ch) % 2 ? String(Number(ch) - 1) : ch)).join(''));
-            out.add(digits.map(ch => (Number(ch) % 2 ? ch : String(Number(ch) + 1))).join(''));
-            // Heterogeneous keeping as many digits as it can (at most 10): the surplus repeats are dropped and
-            // the other repeats become the unused digits nearest to them.
-            const repeats = [];
-            const firstSeen = new Set();
-            digits.forEach((ch, i) => { if (firstSeen.has(ch)) repeats.push(i); else firstSeen.add(ch); });
-            const surplus = digits.length - 10;
-            const dropped = new Set(surplus > 0 ? repeats.slice(repeats.length - surplus) : []);
-            const left = digits.filter((ch, i) => !dropped.has(i));
-            const taken = new Set();
-            const unused = [...'0123456789'].filter(d => !left.includes(d));
-            out.add(left.map(ch => {
-              if (!taken.has(ch)) { taken.add(ch); return ch; }
-              if (!unused.length) return ch;
-              unused.sort((a, b) => Math.abs(a - ch) - Math.abs(b - ch) || a - b);
-              return unused.shift();
-            }).join(''));
-            out.add([...new Set(digits)].join(''));
-            const half = Math.ceil(digits.length / 2);
-            out.add(part.slice(0, half) + [...part.slice(0, Math.floor(digits.length / 2))].reverse().join(''));
-            out.add([...part.slice(digits.length - half)].reverse().join('').slice(0, Math.floor(digits.length / 2)) + part.slice(digits.length - half));
-            if (digits.length % 2 === 0) out.add(part.slice(0, digits.length / 2).repeat(2));
-          }
-          out.delete('');
-          return [...out];
-        };
-        const seenBuilt = new Set([base]);
-        const build = text => {
-          if (seenBuilt.has(text) || !valid(text)) return;
-          seenBuilt.add(text);
-          const cost = levenshtein(base, text);
-          const soft = Math.max(0, cost - Math.max(0, base.length - text.length));
-          consider(text, cost, soft);
-        };
-        for (const text of variantsOf(whole)) build(sign + text + (decimals ? '.' + decimals : ''));
-        for (const text of ruleSet.exact) if (text.includes('.')) build(sign + text);
-        if (decimals) {
-          for (const text of variantsOf(decimals)) build(`${sign}${whole}.${text}`);
-          // The decimal-only shapes: exactly one half or quarter, and trailing zeros.
-          for (let length = 1; length <= decimals.length + 1; length++) {
-            for (const lead of ['5', '25', '75']) if (lead.length <= length) build(`${sign}${whole}.${lead.padEnd(length, '0')}`);
-          }
-          for (let zeros = 1; zeros <= decimals.length; zeros++) build(`${sign}${whole}.${decimals.slice(0, decimals.length - zeros)}${'0'.repeat(zeros)}`);
-          for (let extra = 1; extra <= 3; extra++) build(`${sign}${whole}.${decimals}${'0'.repeat(extra)}`);
-        }
-      }
-      outer: for (let level = 1; level <= (onlyNearest ? 0 : radius); level++) {
-        for (const op of plain ? ['del', 'sub', 'ins'] : ['sub']) {
-          for (const { text, soft } of buckets[level - 1] ?? []) {
-            for (const next of neighbours(text, op)) {
-              add(next, level, soft + (op === 'del' ? 0 : 1));
-              if (await timeUp(budget)) { complete = false; break outer; }
-            }
-          }
-        }
-        if (wanted && [...wanted].every(id => (found.get(id)?.edits ?? Infinity) <= level)) break;
-      }
-      // A longer cut, then one more change on top of it.
-      if (complete && !onlyNearest && !(wanted && [...wanted].every(id => (found.get(id)?.edits ?? Infinity) <= radius))) {
-        deepLoop: for (const { text, cost } of deep) {
-          if (cost < radius) continue;
-          for (const op of ['del', 'sub']) {
-            for (const next of neighbours(text, op)) {
-              add(next, cost + 1, op === 'del' ? 0 : 1);
-              if (await timeUp(budget)) { complete = false; break deepLoop; }
-            }
-          }
-        }
-      }
-      // Powers and magnitudes: the nearest number that has the badge, by walking out from the original.
-      if (plain && (!wanted || [...wanted].some(id => isNearest(id)))) {
-        const [, sign, whole, decimals = ''] = plain;
-        const scanStarted = Date.now();
-        const nearest = new Map();
-        const differs = text => [...text].reduce((count, ch, i) => count + (ch === base[i] ? 0 : 1), 0) + Math.abs(text.length - base.length);
-        const wholeValue = Number(whole);
-        const decimalValue = decimals.length && decimals.length <= 15 ? Number(decimals) : null;
-        const visit = (text, forDecimal, gap) => {
-          const result = evaluate(text);
-          if (!result) return;
-          for (const id of result.badges) {
-            if (!isNearest(id) || s.have.has(id) || (wanted && !wanted.has(id)) || (nearest.get(id)?.gap ?? Infinity) <= gap) continue;
-            const badge = get(id);
-            if (!badge || isDecimalBadge(badge) !== forDecimal) continue;
-            const edits = differs(text);
-            nearest.set(id, { number: result.number, ep: result.ep, edits, soft: edits, rank: 0, dist: 0, gap });
-          }
-        };
-        // Numbers near a value that are powers or triangular: a handful of candidates cover the far ones.
-        const around = value => {
-          const out = new Set();
-          if (value > 0) {
-            for (let k = 2; k <= 20; k++) {
-              const root = Math.round(value ** (1 / k));
-              for (const r of [root - 1, root, root + 1]) if (r >= 0) out.add(r ** k);
-            }
-            for (const base of [2, 3, 5, 6, 7, 10, 11, 12, 13]) {
-              const e = Math.round(Math.log(value) / Math.log(base));
-              for (const x of [e - 1, e, e + 1]) if (x >= 0) out.add(base ** x);
-            }
-            const m = Math.round((Math.sqrt(8 * value + 1) - 1) / 2);
-            for (const x of [m - 1, m, m + 1]) if (x >= 0) out.add(x * (x + 1) / 2);
-          }
-          return [...out].filter(v => Number.isSafeInteger(v) && v >= 0);
-        };
-        if (whole.length <= 15) for (const v of around(wholeValue)) if (v !== wholeValue) visit(sign + String(v) + (decimals ? '.' + decimals : ''), false, Math.abs(v - wholeValue));
-        if (decimalValue !== null) for (const v of around(decimalValue)) if (v !== decimalValue && v < 10 ** decimals.length) visit(`${sign}${whole}.${String(v).padStart(decimals.length, '0')}`, true, Math.abs(v - decimalValue));
-        // Ouroboros: n to the power n. The game awards it for n well past the 7 its description mentions
-        // (it gives 10 000 000 000 = 10^10 too), so the nearest few are tried.
-        const selfPowers = [];
-        for (let n = 1; n <= 25; n++) selfPowers.push(BigInt(n) ** BigInt(n));
-        const gapOf = (a, b) => (a > b ? a - b : b - a);
-        const nearestSelf = value => [...selfPowers].sort((a, b) => { const da = gapOf(a, value); const db = gapOf(b, value); return da < db ? -1 : da > db ? 1 : 0; }).slice(0, 2);
-        if (whole.length <= 40) {
-          const w = BigInt(whole);
-          for (const v of nearestSelf(w)) if (v !== w) visit(sign + v.toString() + (decimals ? '.' + decimals : ''), false, Number(gapOf(v, w)));
-        }
-        if (decimals && decimals.length <= 40) {
-          const d = BigInt(decimals);
-          for (const v of nearestSelf(d)) if (v !== d && v.toString().length <= decimals.length) visit(`${sign}${whole}.${v.toString().padStart(decimals.length, '0')}`, true, Number(gapOf(v, d)));
-        }
-        for (let offset = 1; offset <= SCAN_REACH; offset++) {
-          if (whole.length <= 15) {
-            visit(sign + String(wholeValue + offset) + (decimals ? '.' + decimals : ''), false, offset);
-            if (wholeValue - offset >= 0) visit(sign + String(wholeValue - offset) + (decimals ? '.' + decimals : ''), false, offset);
-          }
-          if (decimalValue !== null) {
-            const top = 10 ** decimals.length;
-            if (decimalValue + offset < top) visit(`${sign}${whole}.${String(decimalValue + offset).padStart(decimals.length, '0')}`, true, offset);
-            if (decimalValue - offset >= 0) visit(`${sign}${whole}.${String(decimalValue - offset).padStart(decimals.length, '0')}`, true, offset);
-          }
-          if (offset % 25 === 0) {
-            await pause();
-            if (Date.now() - scanStarted > SCAN_MS) { complete = false; break; }
-          }
-        }
-        for (const id of [...found.keys()]) if (isNearest(id)) found.delete(id);
-        for (const [id, entry] of nearest) found.set(id, entry);
-      }
-      return { found, complete };
+      return { prepare, apply, target };
     };
 
     if (op === 'check') {
@@ -648,24 +742,18 @@ export async function jarInPage(op, input = {}) {
       const reason = judge(s, badge);
       const answer = { ok: true, number: s.shown, ep: s.ep, rarity: tierOf(s.ep, s.shown), reason, badge: summary(badge) };
       if (reason) return { ...answer, estimated: false, complete: true, after: null };
-      let { found, complete } = await search(s, 2, new Set([badge.id]));
-      if (!found.get(badge.id) && isImaginaryBadge(badge)) {
-        // A badge about the imaginary digits cannot come from the first number: try the matching coefficient.
-        const given = /^(?:NEG_)?HCOMPLEX_\d+_(\d+)_/.exec(badge.id);
-        const part = given ? Number(given[1]) : 1;
-        if (part >= 1 && part <= 3) {
-          const more = await search(s, 2, new Set([badge.id]), part);
-          for (const [id, entry] of more.found) if (better(entry, found.get(id))) found.set(id, entry);
-          complete = complete && more.complete;
-        }
-      }
-      const hit = found.get(badge.id);
-      return { ...answer, estimated: !!hit, complete, after: hit ? { ep: hit.ep, rarity: tierOf(hit.ep, hit.number), number: hit.number, edits: hit.edits } : null };
+      const { text, sure } = sentenceFor(badge);
+      const rule = compile(text) ?? { kind: 'generic' };
+      const part = isImaginaryBadge(badge) ? Number(/^(?:NEG_)?HCOMPLEX_\d+_(\d+)_/.exec(badge.id)?.[1] ?? 1) || 1 : 0;
+      const rewriter = makeRewriter(s, part >= 1 && part <= 3 ? part : 0);
+      const jobs = new Map([[badge.id, isImaginaryBadge(badge) ? { kind: 'generic' } : rule]]);
+      await rewriter.prepare(jobs);
+      const hit = rewriter.apply(badge, jobs.get(badge.id));
+      return { ...answer, estimated: !!hit, complete: true, rule: { text, sure: sure && !isImaginaryBadge(badge), random: !!hit?.random }, after: hit ? { ep: hit.ep, rarity: tierOf(hit.ep, hit.number), number: hit.number, edits: hit.edits, random: !!hit.random } : null };
     }
 
-    // The badges on the jars this player owns, read from the game the way the game's own bag does.
-    // The answer's exact shape is not relied on: every jar is an entry of the first list in it, and a
-    // jar's badge is any text in that entry the game recognises as a badge.
+    // The jars this player holds, read from the game's own list (GET /api/items/jars: { full: [...] }, each jar
+    // with the badge it gives and the rule sentence on its card).
     const ownedBadges = async () => {
       let response;
       try { response = await fetch('/api/items/jars', { credentials: 'include' }); } catch { return { error: 'Could not reach the game to read your jars.' }; }
@@ -673,33 +761,25 @@ export async function jarInPage(op, input = {}) {
       if (!response.ok) return { error: 'The game would not list your jars right now. Try again in a moment.' };
       let body;
       try { body = await response.json(); } catch { return { error: 'The game’s list of jars could not be read.' }; }
-      const firstList = (node, depth = 0) => {
-        if (Array.isArray(node)) return node;
-        if (!node || typeof node !== 'object' || depth > 2) return null;
-        for (const value of Object.values(node)) { const found = firstList(value, depth + 1); if (found) return found; }
-        return null;
-      };
-      const strings = (node, found, depth = 0) => {
-        if (typeof node === 'string') found.push(node);
-        else if (node && typeof node === 'object' && depth < 5) for (const value of Object.values(node)) strings(value, found, depth + 1);
-        return found;
-      };
-      const jars = firstList(body) ?? [];
-      const counts = new Map();
+      const jars = Array.isArray(body?.full) ? body.full : Array.isArray(body) ? body : [];
+      const kept = new Map();
       for (const jar of jars) {
-        const ids = new Set(strings(jar, []).filter(text => /^[A-Za-z0-9_]{1,140}$/.test(text) && get(text)));
-        for (const id of ids) counts.set(id, (counts.get(id) ?? 0) + 1);
+        const id = String(jar?.badge?.id ?? '');
+        if (!id || !get(id)) continue;
+        const step = Array.isArray(jar.steps) ? jar.steps.find(text => typeof text === 'string') : undefined;
+        const entry = kept.get(id) ?? { count: 0, sentence: typeof step === 'string' ? step : '' };
+        entry.count++;
+        kept.set(id, entry);
       }
-      return { jars: jars.length, counts };
+      return { jars: jars.length, kept };
     };
 
     if (op === 'best') {
       const s = subjectOf(String(input.number));
-      const radius = Math.min(3, Math.max(1, Math.floor(Number(input.radius)) || 2));
       const group = ['decimal', 'imaginary', 'other'].includes(input.group) ? input.group : 'all';
       const leave = input.leaveOut && typeof input.leaveOut === 'object' ? input.leaveOut : {};
       // Badges hardly anyone has: the constants, the ones that take two numbers (_↔_), NaN and nothingness,
-      // and the "across the point" family.
+      // the "across the point" family and the decimal badges with a set number of places.
       const rare = badge => (leave.constants === true && /^(NEG_)?(CONSTANT_|DECIMAL_PI_)/.test(badge.id))
         || (leave.arrows === true && badge.label.includes('↔'))
         || (leave.rare === true && ['NOT_A_NUMBER', 'NOTHINGNESS', 'OG_NOTHINGNESS'].includes(badge.id))
@@ -710,22 +790,55 @@ export async function jarInPage(op, input = {}) {
         owned = await ownedBadges();
         if (owned.error) return fail(owned.error);
       }
-      const { found, complete } = await search(s, radius, owned ? new Set(owned.counts.keys()) : null);
+      const p = parseNumber(splitTarget(s.shown, 0).base);
+      // The concrete badges to try: every listed badge, its numbered kinds filled in for this number.
+      const concrete = new Map();
+      const addBadge = badge => { if (badge && !concrete.has(badge.id)) concrete.set(badge.id, badge); };
+      if (owned) for (const id of owned.kept.keys()) addBadge(get(id));
+      else {
+        for (const entry of buildList()) {
+          const variants = [];
+          if (!entry.params?.length) variants.push(entry.id);
+          else if (/^DEC_AT_\{n\}_/.test(entry.id)) { if (leave.places !== true) for (let n = 1; n <= 8; n++) variants.push(fill(entry.id, { n })); }
+          else if (entry.params.length === 2) variants.push(fill(entry.id, { a: p ? p.whole.length : 1, b: p ? p.dec.length || 1 : 1 }));
+          else variants.push(fill(entry.id, { n: p ? Math.max(1, p.dec.length) : 1 }));
+          for (const id of variants) {
+            const badge = get(id);
+            if (!badge) continue;
+            addBadge(badge);
+            if (s.kind.negative && entry.negative) addBadge(negativeOf(badge));
+          }
+        }
+      }
+      const rewriter = makeRewriter(s, 0);
+      const jobs = new Map();
+      const meta = new Map();
+      for (const badge of concrete.values()) {
+        if (judge(s, badge)) continue;
+        if (!owned && ((group !== 'all' && groupOf(badge) !== group) || rare(badge))) continue;
+        if (isImaginaryBadge(badge)) continue;
+        const sentence = owned?.kept.get(badge.id)?.sentence ? { text: owned.kept.get(badge.id).sentence, sure: true } : sentenceFor(badge);
+        const rule = compile(sentence.text) ?? { kind: 'generic' };
+        jobs.set(badge.id, rule);
+        meta.set(badge.id, { badge, sentence });
+      }
+      await rewriter.prepare(jobs);
       // One row per number the jars would make: many badges lead to the same number.
       const byNumber = new Map();
-      for (const [id, hit] of found) {
-        const badge = get(id);
-        if (!badge || !(hit.ep > s.ep) || judge(s, badge) || (!owned && ((group !== 'all' && groupOf(badge) !== group) || rare(badge)))) continue;
-        const row = byNumber.get(hit.number) ?? { number: hit.number, ep: hit.ep, edits: hit.edits, rarity: tierOf(hit.ep, hit.number), badges: [] };
+      for (const [id, rule] of jobs) {
+        const hit = rewriter.apply(meta.get(id).badge, rule);
+        if (!hit || !(hit.ep > s.ep)) continue;
+        const { badge, sentence } = meta.get(id);
+        const row = byNumber.get(hit.number) ?? { number: hit.number, ep: hit.ep, edits: hit.edits, rarity: tierOf(hit.ep, hit.number), random: !!hit.random, badges: [] };
         row.edits = Math.min(row.edits, hit.edits);
-        row.badges.push({ ...summary(badge), edits: hit.edits, ...(owned ? { count: owned.counts.get(id) } : {}) });
+        row.badges.push({ ...summary(badge), edits: hit.edits, guess: !sentence.sure, ...(owned ? { count: owned.kept.get(id).count } : {}) });
         byNumber.set(hit.number, row);
       }
       const rows = [...byNumber.values()].sort((a, b) => b.ep - a.ep).slice(0, 40).map(row => {
         const badges = row.badges.sort((a, b) => a.edits - b.edits || b.ep - a.ep);
         return { ...row, gain: row.ep - s.ep, more: Math.max(0, badges.length - 6), badges: badges.slice(0, 6) };
       });
-      return { ok: true, number: s.shown, ep: s.ep, rarity: tierOf(s.ep, s.shown), rows, looked: found.size, radius, complete, ...(owned ? { jars: owned.jars } : {}) };
+      return { ok: true, number: s.shown, ep: s.ep, rarity: tierOf(s.ep, s.shown), rows, looked: jobs.size, complete: true, ...(owned ? { jars: owned.jars } : {}) };
     }
     return fail('Unknown request.');
   } catch (error) {

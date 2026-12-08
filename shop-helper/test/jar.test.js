@@ -170,251 +170,169 @@ test('a jar the player owns is found again in the badge list', () => {
   assert.equal(locateBadge(list, 'UNKNOWN'), null);
 });
 
-// A fake game in which the score and badges of a number depend only on its text, so a jar's rewrite
-// can be followed digit by digit.
-const MORE = {
-  THREE: { id: 'THREE', label: 'Three', emoji: '3️⃣', ep: 1e8 },
-  FIB: { id: 'FIB', label: 'Fibonacci Number', emoji: '🐚', ep: 1e6 },
-  FAR: { id: 'FAR', label: 'Far Away', emoji: '🛰️', ep: 1e6 },
-  DECIMAL_WHOLE: { id: 'DECIMAL_WHOLE', label: 'Whole in Disguise', emoji: '🎭', ep: 1200 },
-  NOT_A_NUMBER: { id: 'NOT_A_NUMBER', label: 'Not a Number', emoji: '🚫', ep: 9e9 },
-  NOTHINGNESS: { id: 'NOTHINGNESS', label: 'Nothingness', emoji: '⚫', ep: 8e9 },
-  CONSTANT_TAU: { id: 'CONSTANT_TAU', label: 'Tau', emoji: '🥧', ep: 7e9 },
-  TWO_WAY: { id: 'TWO_WAY', label: 'Odd ↔ Pair', emoji: '↔️', ep: 6e9 },
-  NEG_TOP: DEFS.NEG_TOP,
-  DEC_POWER_OF_THREE: { id: 'DEC_POWER_OF_THREE', label: 'Decimal Power of Three', emoji: '🔺', ep: 1e7 },
-  POWER_OF_THREE: { id: 'POWER_OF_THREE', label: 'Power of Three', emoji: '🔺', ep: 1e7 },
-  'DECIMAL_ACROSS_7.14129': { id: 'DECIMAL_ACROSS_7.14129', label: 'Devil Across the Point', emoji: '😈', ep: 5e9 },
-  RIGHT: { id: 'RIGHT', label: 'Right Side', emoji: '➡️', ep: 1e3 },
-  ONE_DIGIT: { id: 'ONE_DIGIT', label: 'Single Digit', emoji: '1️⃣', ep: 1e8 },
-  DEC_PALINDROME: { id: 'DEC_PALINDROME', label: 'Decimal Palindrome', emoji: '🪞', ep: 1e7 },
+// A fake game whose badges follow real jar rules, so a rewrite can be followed digit by digit. A number earns a
+// badge by its first number (the part before any imaginary part); a negative number earns the NEG_ version.
+const isPrime = n => { if (n < 2) return false; for (let d = 2; d * d <= n; d++) if (n % d === 0) return false; return true; };
+const RULES = {
+  DIGIT_THREE: { label: 'Three', description: 'The number three.', earns: w => w === '3' },
+  SIX_DIGITS: { label: 'Six Digits', description: 'Has exactly six digits.', earns: w => w.length === 6 },
+  DOUBLE_NINE: { label: 'Double Nine', description: 'Ends in 99.', earns: w => w.endsWith('99') },
+  MEANING: { label: 'Meaning of Life', description: 'Contains "42".', earns: w => w.includes('42') },
+  SEMI_CLEAN: { label: 'Semi-Clean', description: 'Ends in a 5.', earns: w => w.endsWith('5') },
+  ODD: { label: 'Odd', description: 'Not divisible by 2.', earns: w => Number(w.slice(-1)) % 2 === 1 },
+  PAIR: { label: 'Pair', description: 'Contains a pair of matching digits.', earns: w => new Set(w).size < w.length },
+  PALINDROME: { label: 'Palindrome', description: 'Reads the same forwards and backwards.', earns: w => w.length > 1 && w === [...w].reverse().join('') },
+  HETEROGENEOUS: { label: 'Heterogeneous', description: 'No repeated digits.', earns: w => w.length > 1 && new Set(w).size === w.length },
+  SIGNED_PRIMORIAL: { label: 'Primorial Magnitude', description: 'Its magnitude is the product of all prime numbers up to a given prime.', earns: w => ['2', '6', '30', '210', '2310', '30030', '510510'].includes(w) },
+  SQUARE: { label: '2nd Power', description: 'A perfect square (n²).', earns: w => Number.isInteger(Math.sqrt(Number(w))) },
+  TWIN_PRIME_MAGNITUDE: { label: 'Twin Prime Magnitude', description: 'Its magnitude is a prime two away from another prime.', earns: w => isPrime(Number(w)) && (isPrime(Number(w) - 2) || isPrime(Number(w) + 2)) },
+  SCRAMBLE: { label: 'Scramble', description: 'All digits form a consecutive sequence when sorted.', earns: w => { const d = [...w].map(Number).sort((a, b) => a - b); return w.length > 1 && d.every((x, i) => i === 0 || x === d[i - 1] + 1); } },
+  DECIMAL_WHOLE: { label: 'Whole in Disguise', description: 'Every fractional digit is zero.', earns: (w, d) => d.length > 0 && /^0+$/.test(d) },
+  DEC_PALINDROME: { label: 'Decimal Palindrome', description: 'Fractional digits: Reads the same forwards and backwards.', earns: (w, d) => d.length > 1 && d.length <= 2 && d === [...d].reverse().join('') },
+  DEC_SQUARE: { label: 'Decimal 2nd Power', description: 'Fractional digits: A perfect square (n²).', earns: (w, d) => d.length > 0 && d.length <= 2 && Number.isInteger(Math.sqrt(Number(d))) },
+  CONSTANT_PI_5: { label: 'Pi · 5 places', description: 'Matches Pi through 5 fractional digits.', earns: (w, d) => w === '3' && d === '14159' },
+  DECIMAL_CROSS_BRIDGE_ASCENT_1_5: { label: 'Ascending Across the Point · 1↔5', description: 'The combined digits strictly rise across the point.', earns: (w, d) => w + d === '123456' && d.length === 5 },
+  DEC_AT_5_PRIME: { label: 'Decimal Prime Number · 5 places', description: 'Fractional digits: Divisible only by 1 and itself.', earns: (w, d) => d.length === 5 && isPrime(Number(d)) },
 };
-const WORLD = {
-  '7.14159': { ep: 1e3, badges: ['A'] },
-  '3.14159': { ep: 5e9, badges: ['A', 'THREE', 'FIB'] },
-  '1.14159': { ep: 2e3, badges: ['A'] },
-  '7.17119': { ep: 4e6, badges: ['A', 'TWO_WAY'] },
-  '6.24159': { ep: 7e9, badges: ['A', 'CONSTANT_TAU'] },
-  '7.14150': { ep: 8e9, badges: ['A', 'NOT_A_NUMBER'] },
-  '7.14100': { ep: 6e9, badges: ['A', 'NOTHINGNESS'] },
-  '7.00000': { ep: 4e9, badges: ['A', 'DECIMAL_WHOLE'] },
-  '5.678': { ep: 3e9, badges: ['A', 'ONE_DIGIT'] },
-  '275391.22': { ep: 4e9, badges: ['A', 'DEC_PALINDROME'] },
-  '275391.2': { ep: 2e3, badges: ['A', 'DEC_PALINDROME'] },
-  '7.14129': { ep: 3e9, badges: ['A', 'DECIMAL_ACROSS_7.14129'] },
-  '7.14259': { ep: 4e9, badges: ['A', 'DEC_POWER_OF_THREE'] },
-  '7.14959': { ep: 9e9, badges: ['A', 'DEC_POWER_OF_THREE'] },
-  '9.14159': { ep: 5e9, badges: ['A', 'POWER_OF_THREE'] },
-  '2.14159': { ep: 9e3, badges: ['A', 'RIGHT'] },
-  '7.14158': { ep: 2e3, badges: ['A', 'RIGHT'] },
-  '3.14159+2i': { ep: 5e9, badges: ['A', 'THREE', 'FIB'] },
-  '3.14159+2i+5j+0k': { ep: 5e9, badges: ['A', 'THREE', 'FIB'] },
-  '7.14159+7i': { ep: 2e9, badges: ['A', 'IMAGINARY_X'] },
-  '-12': { ep: 1e3, badges: ['B'] },
-  '-13': { ep: 5e6, badges: ['B', 'NEG_TOP'] },
+const analyseRules = number => {
+  const m = /^([-−]?)(\d+)(?:\.(\d+))?((?:[+\-−]\d+(?:\.\d+)?[ijk])*)$/.exec(String(number).replace(/\s+/g, ''));
+  if (!m) throw new Error('Enter coefficients such as 1+2i+3j+4k.');
+  const [, sign, whole, dec = ''] = m;
+  const badges = Object.entries(RULES).filter(([, rule]) => rule.earns(whole, dec)).map(([id]) => (sign ? 'NEG_' + id : id));
+  return { number, ep: 1000 * (1 + badges.length) ** 3, badges, trashestPenalty: 0 };
 };
-const analyseWorld = number => {
-  const known = WORLD[number] ?? { ep: 1e3, badges: ['A'] };
-  return { number, ep: known.ep, badges: known.badges, trashestPenalty: 0 };
+const defineRules = id => {
+  const plain = id.replace(/^NEG_/, '');
+  const rule = RULES[plain];
+  return rule ? { id, label: (id.startsWith('NEG_') ? 'Negative ' : '') + rule.label, emoji: '🔹', ep: 1000, description: rule.description } : null;
 };
-const world = (options = {}) => page({
-  analyse: analyseWorld,
-  extra: { z: { resolveBadge: id => DEFS[id] ?? MORE[id] ?? null, fixedBadgeIds: () => [...Object.keys(DEFS), ...Object.keys(MORE)], negativeVersionOf: badge => (badge.id === 'A' ? { id: 'NEG_TOP' } : null) } },
-  ...options,
+const ruleWorld = () => page({
+  analyse: analyseRules,
+  extra: { z: { resolveBadge: defineRules, fixedBadgeIds: () => Object.keys(RULES), negativeVersionOf: badge => (badge.id.startsWith('NEG_') ? null : { id: 'NEG_' + badge.id }) } },
+});
+const afterOf = async (number, badge, negative = false) => (await ruleWorld().jar(number, badge, negative));
+
+test('a jar applies its badge’s one rule: the nearest primorial, with the game’s own wording', async () => {
+  const reply = await afterOf('573951.678', 'SIGNED_PRIMORIAL');
+  assert.equal(reply.after.number, '510510.678', 'the whole part moves to the nearest primorial and the decimals stay');
+  assert.deepEqual(reply.rule, { text: 'Becomes the nearest primorial number, keeping any minus sign, decimals and imaginary part.', sure: true, random: false });
 });
 
-test('a jar rewrites the number: the Three jar turns 7.14159 into 3.14159', async () => {
-  const reply = await world().jar('7.14159', 'THREE');
-  assert.equal(reply.ok, true);
-  assert.deepEqual([reply.reason, reply.estimated, reply.complete], ['', true, true]);
-  assert.deepEqual(reply.after, { ep: 5e9, rarity: 'rare', number: '3.14159', edits: 1 });
-  assert.equal(reply.ep, 1e3);
-  assert.equal(reply.number, '7.14159');
+test('powers become the nearest one, found even when it is far away', async () => {
+  const reply = await afterOf('573951.678', 'SQUARE');
+  assert.equal(reply.after.number, '574564.678', '758² is nearer than 757²');
+  assert.equal(reply.rule.text, 'Becomes the nearest square number, keeping decimals and imaginary part (not below zero).');
+  assert.equal((await afterOf('-12', 'SQUARE')).after, null, 'a power on a negative number cannot change it, so the jar stays full');
 });
 
-test('a badge that needs a bigger rewrite than can be found has no predicted number', async () => {
-  const far = await world().jar('7.14159', 'FAR');
-  assert.deepEqual([far.ok, far.reason, far.estimated, far.after], [true, '', false, null]);
+test('"counts up to the next" badges count up, keeping the minus sign', async () => {
+  assert.equal((await afterOf('12', 'TWIN_PRIME_MAGNITUDE')).after.number, '13');
+  const negative = await afterOf('-12.5', 'TWIN_PRIME_MAGNITUDE', true);
+  assert.deepEqual([negative.badge.id, negative.after.number], ['NEG_TWIN_PRIME_MAGNITUDE', '-13.5']);
 });
 
-test('Whole in Disguise turns every decimal into zero, however many there are', async () => {
-  const checked = await world().jar('7.14159', 'DECIMAL_WHOLE');
-  assert.deepEqual(checked.after, { ep: 4e9, rarity: 'rare', number: '7.00000', edits: 5 });
-  assert.equal((await world().jar('12', 'DECIMAL_WHOLE')).reason, 'needsDecimal');
+test('badges that write digits over the end do, and add digits when the number is shorter', async () => {
+  assert.equal((await afterOf('573951.678', 'DOUBLE_NINE')).after.number, '573999.678');
+  assert.equal((await afterOf('5.5', 'DOUBLE_NINE')).after.number, '99.5', 'a number shorter than the 99 gets digits added');
+  assert.equal((await afterOf('573951.678', 'MEANING')).after.number, '573942.678');
+  assert.equal((await afterOf('573951', 'SEMI_CLEAN')).after.number, '573955');
+  assert.equal((await afterOf('573950', 'ODD')).after.number, '573951', 'raises the last digit by 1');
 });
 
-test('the negative version of a badge is checked in its place, and only goes to a negative number', async () => {
-  const taken = await world().jar('-12', 'A', true);
-  assert.deepEqual([taken.reason, taken.badge.id, taken.after?.number, taken.after?.ep], ['', 'NEG_TOP', '-13', 5e6]);
-  assert.equal((await world().jar('12', 'A', true)).reason, 'needsNegative');
-  assert.equal((await world().jar('-12', 'B', true)).ok, false, 'a badge without a negative version cannot be checked as one');
-  assert.equal((await world().list()).badges.find(badge => badge.id === 'A').negative, true);
+test('"keeps N digits" cuts the extra ones and adds random digits when shorter', async () => {
+  const cut = await afterOf('4777777', 'SIX_DIGITS');
+  assert.deepEqual([cut.after.number, cut.after.random], ['477777', false]);
+  const added = await afterOf('123', 'SIX_DIGITS');
+  assert.equal(added.after.random, true);
+  assert.ok(/^123\d{3}$/.test(added.after.number), 'the first digits stay and random ones follow');
+  assert.equal(added.rule.random, true);
 });
 
-test('the best jars are the numbers jars would make, best first, with every badge that makes each', async () => {
-  const best = await world().best({ number: '7.14159', radius: 2, leaveOut: { constants: true, arrows: true, rare: true } });
+test('copy, mirror and repeated-digit rules follow the game’s wording', async () => {
+  assert.equal((await afterOf('123456', 'PAIR')).after.number, '123451', 'copies the first digit onto the last');
+  assert.equal((await afterOf('123456', 'PALINDROME')).after.number, '123321', 'mirrors the first half onto the second');
+  assert.equal((await afterOf('112233', 'HETEROGENEOUS')).after.number, '102435', 'each repeat becomes the smallest digit not used yet');
+});
+
+test('decimal badges use "at most 2 decimals (cuts extras)" and the same rule on the decimals', async () => {
+  const mirror = await afterOf('275391.2481', 'DEC_PALINDROME');
+  assert.equal(mirror.after.number, '275391.22', 'two decimals are kept, then mirrored');
+  assert.equal(mirror.rule.text, 'With at most 2 decimals (cuts extras), mirrors the first half of its decimals onto the second half (adds random digits if shorter).');
+  const square = await afterOf('12.34', 'DEC_SQUARE');
+  assert.equal(square.after.number, '12.36', 'the decimals become the nearest square');
+  assert.equal(square.rule.text, 'With at most 2 decimals (cuts extras), turns its decimals into the nearest square number (not below zero).');
+  assert.equal((await afterOf('532791.3521923487', 'DECIMAL_WHOLE')).after.number, '532791.0000000000');
+  assert.equal((await afterOf('12', 'DEC_PALINDROME')).reason, 'needsDecimal');
+});
+
+test('a badge with no simple rule changes the number as little as possible, one digit swap at a time', async () => {
+  const reply = await afterOf('1235', 'SCRAMBLE');
+  assert.equal(reply.after.number, '1234', 'the smallest change that earns it, not 4235');
+  assert.deepEqual(reply.rule, { text: 'Changes your number as little as possible until it earns this badge.', sure: true, random: false });
+});
+
+test('a rule that does not earn the badge leaves the jar full, with no guess', async () => {
+  const near = await afterOf('7.14159', 'CONSTANT_PI_5');
+  assert.equal(near.after.number, '3.14159', 'one swap away: the small-changes fallback finds it');
+  const far = await afterOf('7.14100', 'CONSTANT_PI_5');
+  assert.deepEqual([far.ok, far.reason, far.after], [true, '', null], 'three swaps away is more than the game tries');
+});
+
+test('a guessed rule is marked as a guess', async () => {
+  const reply = await afterOf('7.14159', 'DIGIT_THREE');
+  assert.deepEqual([reply.after.number, reply.rule.sure], ['3.14159', false]);
+});
+
+test('a complex or quaternion number is rewritten in its first number; the imaginary part stays', async () => {
+  assert.equal((await afterOf('573951+4i', 'DOUBLE_NINE')).after.number, '573999+4i');
+  assert.equal((await afterOf('573951.678+4i+5j+0k', 'MEANING')).after.number, '573942.678+4i+5j+0k');
+});
+
+test('the best jars list the numbers jars would make, best first, with the badges that make each', async () => {
+  const best = await ruleWorld().best({ number: '573951.678', leaveOut: {} });
   assert.equal(best.ok, true);
-  assert.equal(best.complete, true);
-  assert.equal(best.rows[0].number, '3.14159', 'the Three jar’s result tops the list because it is worth the most');
-  assert.deepEqual(best.rows[0].badges.map(badge => badge.id).sort(), ['FIB', 'THREE']);
-  assert.equal(best.rows[0].edits, 1);
+  assert.ok(best.rows.length > 3);
   assert.ok(best.rows.every((row, index) => index === 0 || best.rows[index - 1].ep >= row.ep), 'ranked by the EP of the number');
-  assert.ok(best.rows.every(row => row.ep > best.ep && row.gain === row.ep - best.ep), 'only results that beat the number');
-  assert.equal(best.rows.some(row => row.number === '1.14159'), false, 'a result worth less than the number is not listed');
+  assert.ok(best.rows.every(row => row.ep > best.ep && row.gain === row.ep - best.ep));
+  const nine = best.rows.find(row => row.number === '573999.678');
+  assert.deepEqual(nine.badges.map(badge => badge.id), ['DOUBLE_NINE']);
+  assert.equal(nine.badges[0].guess, false, 'its rule was seen on a real jar');
+  const guessed = await ruleWorld().best({ number: '7.14159', leaveOut: {} });
+  assert.equal(guessed.rows.find(row => row.number === '3.14159').badges.find(badge => badge.id === 'DIGIT_THREE').guess, true);
 });
 
-test('constants, two-number badges, and NaN and Nothingness can be left out of the best jars', async () => {
+test('constants, two-number badges, across the point and set places can be left out of the best jars', async () => {
   const ids = result => result.rows.flatMap(row => row.badges.map(badge => badge.id));
-  const everything = ids(await world().best({ number: '7.14159', radius: 2 }));
-  for (const id of ['NOT_A_NUMBER', 'NOTHINGNESS', 'CONSTANT_TAU', 'TWO_WAY', 'DECIMAL_ACROSS_7.14129']) assert.ok(everything.includes(id), id + ' is ranked by default');
-  const none = ids(await world().best({ number: '7.14159', radius: 2, leaveOut: { constants: true, arrows: true, rare: true, across: true } }));
-  for (const id of ['NOT_A_NUMBER', 'NOTHINGNESS', 'CONSTANT_TAU', 'TWO_WAY', 'DECIMAL_ACROSS_7.14129']) assert.equal(none.includes(id), false, id + ' is left out');
-  const noAcross = ids(await world().best({ number: '7.14159', radius: 2, leaveOut: { across: true } }));
-  assert.deepEqual(['DECIMAL_ACROSS_7.14129', 'TWO_WAY', 'NOT_A_NUMBER'].map(id => noAcross.includes(id)), [false, true, true], 'the across-the-point option leaves out only that family');
-  const some = ids(await world().best({ number: '7.14159', radius: 2, leaveOut: { rare: true } }));
-  assert.deepEqual(['NOT_A_NUMBER', 'NOTHINGNESS', 'CONSTANT_TAU', 'TWO_WAY'].map(id => some.includes(id)), [false, false, true, true], 'each option leaves out only its own badges');
+  const withAll = ids(await ruleWorld().best({ number: '3.14158', leaveOut: {} }));
+  assert.ok(withAll.includes('CONSTANT_PI_5'), 'ranked by default');
+  assert.equal(ids(await ruleWorld().best({ number: '3.14158', leaveOut: { constants: true } })).includes('CONSTANT_PI_5'), false);
+  const across = ids(await ruleWorld().best({ number: '1.23455', leaveOut: {} }));
+  assert.ok(across.includes('DECIMAL_CROSS_BRIDGE_ASCENT_1_5'));
+  assert.equal(ids(await ruleWorld().best({ number: '1.23455', leaveOut: { across: true } })).includes('DECIMAL_CROSS_BRIDGE_ASCENT_1_5'), false);
+  assert.equal(ids(await ruleWorld().best({ number: '1.23455', leaveOut: { arrows: true } })).includes('DECIMAL_CROSS_BRIDGE_ASCENT_1_5'), false, 'the ↔ badge is a two-number badge');
 });
 
-test('non-decimal badges are searched on decimal numbers, and the kind can be narrowed', async () => {
-  const all = await world().best({ number: '7.14159', radius: 2 });
-  assert.ok(all.rows.some(row => row.badges.some(badge => badge.group === 'other')), 'plain badges are in the list');
-  const decimal = await world().best({ number: '7.14159', radius: 2, group: 'decimal' });
-  assert.ok(decimal.rows.length > 0 && decimal.rows.every(row => row.badges.every(badge => badge.group === 'decimal')));
-  const plain = await world().best({ number: '7.14159', radius: 2, group: 'other' });
-  assert.ok(plain.rows.every(row => row.badges.every(badge => badge.group === 'other')));
-});
-
-test('only jars I have ranks the numbers the player’s own jars would make', async () => {
-  // page() installs its own fetch, so the fake jar list goes in after it.
-  const ask = (response, status) => { const game = world(); jars(response, status); return game.best({ number: '7.14159', radius: 2, owned: true }); };
-  const reply = await ask({ jars: [{ id: 'j1', badge: 'THREE', rarity: 'common' }, { id: 'j2', badge: { id: 'THREE' } }, { id: 'j3', badge: 'TWO_WAY' }, { id: 'j4', badge: null }] });
+test('only jars I have uses the jars in the game’s own list, with the rule written on each card', async () => {
+  const ask = (response, status) => { const game = ruleWorld(); jars(response, status); return game.best({ number: '8620.5', owned: true }); };
+  const reply = await ask({
+    empty: 3,
+    full: [
+      { id: 'a', badge: { id: 'DOUBLE_NINE', name: 'Double Nine' }, steps: ['Writes 2 nines over the last 2 digits before the point (adds digits if shorter).'] },
+      { id: 'b', badge: { id: 'DOUBLE_NINE', name: 'Double Nine' }, steps: ['Writes 2 nines over the last 2 digits before the point (adds digits if shorter).'] },
+      { id: 'c', badge: { id: 'MEANING', name: 'Meaning of Life' }, steps: ['Writes 42 over the last 2 digits before the point (adds digits if shorter).'] },
+      { id: 'd', badge: { id: 'SQUARE', name: '2nd Power' }, steps: ['Becomes the nearest square number, keeping decimals and imaginary part (not below zero).'] },
+    ],
+    spent: 2, opened: [], algorithm: [],
+  });
   assert.equal(reply.ok, true);
-  assert.deepEqual(reply.rows.map(row => [row.number, row.badges.map(badge => [badge.id, badge.count])]), [['3.14159', [['THREE', 2]]], ['7.17119', [['TWO_WAY', 1]]]], 'best first, with how many jars hold each badge');
   assert.equal(reply.jars, 4);
-  assert.deepEqual((await ask([{ badge: 'THREE' }])).rows.map(row => row.number), ['3.14159'], 'a plain list works too');
-  const out = await ask({ error: 'Sign in to use the shop.' }, 401);
-  assert.deepEqual([out.ok, /Sign in/.test(out.error)], [false, true]);
-  assert.deepEqual((await ask({ jars: [] })).rows, [], 'no jars, nothing to rank');
-});
-
-test('a jar can cut the whole part or the decimals as well as swap digits', async () => {
-  const single = await world().jar('573951.678', 'ONE_DIGIT');
-  assert.deepEqual(single.after, { ep: 3e9, rarity: 'rare', number: '5.678', edits: 5 }, 'Single Digit removes five digits and keeps the first');
-  const palindrome = await world().jar('275391.2481032', 'DEC_PALINDROME');
-  assert.deepEqual([palindrome.after.number, palindrome.after.ep, palindrome.after.edits], ['275391.22', 4e9, 5], 'five digits removed from the decimals leaves a palindrome, which beats a one-digit decimal that needs six');
-});
-
-test('a power or magnitude becomes the NEAREST number that has it, not the one with the most EP', async () => {
-  // 7.14959 is also a decimal power of three and worth more, but 7.14259 is nearer to 7.14159.
-  const decimal = await world().jar('7.14159', 'DEC_POWER_OF_THREE');
-  assert.deepEqual([decimal.after.number, decimal.after.ep], ['7.14259', 4e9]);
-  const whole = await world().jar('7.14159', 'POWER_OF_THREE');
-  assert.deepEqual([whole.after.number, whole.after.ep], ['9.14159', 5e9], 'the whole part moves to the nearest power');
-});
-
-test('with equal actions, a jar prefers the change furthest to the right, even when another is worth more', async () => {
-  const reply = await world().jar('7.14159', 'RIGHT');
-  assert.deepEqual([reply.after.number, reply.after.ep, reply.after.edits], ['7.14158', 2e3, 1]);
-});
-
-// A fake game whose badges follow their descriptions, so the rules read from the descriptions can be followed.
-const SELF_POWERS = new Set(Array.from({ length: 12 }, (_, i) => String(BigInt(i + 1) ** BigInt(i + 1))));
-function describedWorld() {
-  const defs = {
-    A: { id: 'A', label: 'Alpha', emoji: '🅰️', ep: 10 },
-    BIG_BROTHER: { id: 'BIG_BROTHER', label: 'Big Brother', emoji: '👁️', ep: 1e9, description: 'Contains "1984".' },
-    HYDROGEN: { id: 'HYDROGEN', label: 'Hydrogen (1)', emoji: '💧', ep: 1e6, description: 'Contains exactly one "1".' },
-    EON: { id: 'EON', label: 'Eon', emoji: '⏳', ep: 1e7, description: 'Ends in five zeros.' },
-    'DEC_AT_8_HYDROGEN': { id: 'DEC_AT_8_HYDROGEN', label: 'Decimal Hydrogen · 8 places', emoji: '💧', ep: 1e6, description: 'Fractional digits: Contains exactly one "1".' },
-    EXACT_NICE: { id: 'EXACT_NICE', label: 'Exact Nice', emoji: '😏', ep: 1e8, description: 'Exactly "69".' },
-    OUROBOROS: { id: 'OUROBOROS', label: 'Ouroboros', emoji: '🐍', ep: 1e7, description: 'A number raised to itself: nⁿ (1¹, 2², ... 7⁷).' },
-    HOMOGENEOUS: { id: 'HOMOGENEOUS', label: 'Homogeneous', emoji: '🟦', ep: 1e12, description: 'All digits are the same.' },
-    HETEROGENEOUS: { id: 'HETEROGENEOUS', label: 'Heterogeneous', emoji: '🌈', ep: 5e8, description: 'No repeated digits.' },
-    DEC_AT_5_PRIME: { id: 'DEC_AT_5_PRIME', label: 'Decimal Prime Number · 5 places', emoji: '🔢', ep: 1e13, description: 'Fractional digits: Divisible only by 1 and itself.' },
-    GOOGOLOGY_OMEGA: { id: 'GOOGOLOGY_OMEGA', label: 'Omega Naught', emoji: 'ω', ep: 1e15, description: 'Exactly 1234567890: every digit counted once, in order.' },
-  };
-  const analyse = number => {
-    const whole = String(number).replace(/^[-−]/, '').split('.')[0];
-    const badges = ['A'];
-    if (whole.includes('1984')) badges.push('BIG_BROTHER');
-    if (whole.split('1').length === 2) badges.push('HYDROGEN');
-    if (/00000$/.test(whole)) badges.push('EON');
-    if (whole === '69') badges.push('EXACT_NICE');
-    if (/^(\d)\1+$/.test(whole)) badges.push('HOMOGENEOUS');
-    if (whole.length > 1 && new Set(whole).size === whole.length) badges.push('HETEROGENEOUS');
-    if (SELF_POWERS.has(whole)) badges.push('OUROBOROS');
-    if ((String(number).split('.')[1] ?? '').length === 5) badges.push('DEC_AT_5_PRIME');
-    if (whole === '1234567890') badges.push('GOOGOLOGY_OMEGA');
-    return { number, ep: 10 + badges.reduce((sum, id) => sum + (defs[id].ep), 0), badges, trashestPenalty: 0 };
-  };
-  return page({ analyse, extra: { z: { resolveBadge: id => defs[id] ?? null, fixedBadgeIds: () => Object.keys(defs), negativeVersionOf: () => null } } });
-}
-
-test('badges that ask for text are built from their descriptions, however many digits that takes', async () => {
-  const contains = await describedWorld().jar('573951.678', 'BIG_BROTHER');
-  assert.deepEqual([contains.after.number, contains.after.edits], ['571984.678', 3], 'the 1984 replaces the three digits that differ least');
-  const exact = await describedWorld().jar('573951.678', 'EXACT_NICE');
-  assert.deepEqual([exact.after.number, exact.after.edits], ['69.678', 5], 'an exact badge makes the whole part exactly that');
-  const ends = await describedWorld().jar('573951.678', 'EON');
-  assert.deepEqual([ends.after.number, ends.after.edits], ['500000.678', 5], 'five zeros on the end, nearest to the original');
-});
-
-test('Hydrogen-style badges keep exactly one of the digit, any number of digits', async () => {
-  const many = await describedWorld().jar('111111.5', 'HYDROGEN');
-  assert.match(many.after.number, /^1[02-9]{5}\.5$/, 'the five extra ones become other digits and the number keeps its six digits');
-  assert.equal(many.after.edits, 5);
-  const none = await describedWorld().jar('7.14159', 'HYDROGEN');
-  assert.equal(none.after.edits, 1, 'a number with no 1 in its whole part gets one');
-  assert.equal((await describedWorld().jar('573951.678', 'HYDROGEN')).reason, 'already', 'it already has exactly one, so the jar cannot give it again');
-});
-
-test('an element jar keeps the number of digits, so a badge for a different number of decimals cannot be given', async () => {
-  const wrong = await describedWorld().jar('7.14159', 'DEC_AT_8_HYDROGEN');
-  assert.deepEqual([wrong.reason, wrong.after], ['keepsLength', null]);
-});
-
-test('Ouroboros becomes the nearest n to the power n, well past the 7 in its description', async () => {
-  assert.equal((await describedWorld().jar('573951.678', 'OUROBOROS')).after.number, '823543.678');
-  assert.equal((await describedWorld().jar('9000000000', 'OUROBOROS')).after.number, '10000000000', '10 to the power 10 counts too');
-  assert.equal((await describedWorld().jar('30', 'OUROBOROS')).after.number, '27');
-});
-
-test('Heterogeneous keeps up to ten different digits, so a long number becomes a ten-digit one', async () => {
-  const long = (await describedWorld().jar('573951678123', 'HETEROGENEOUS')).after.number;
-  assert.deepEqual([long.length, new Set(long).size], [10, 10], 'twelve digits cannot all differ, so it keeps ten');
-  const short = (await describedWorld().jar('1122', 'HETEROGENEOUS')).after.number;
-  assert.deepEqual([short.length, new Set(short).size], [4, 4], 'a short number keeps its length');
-});
-
-test('Homogeneous keeps the digits and is ranked even when it has to change many', async () => {
-  const hom = await describedWorld().jar('5739516781234567', 'HOMOGENEOUS');
-  assert.deepEqual([hom.after.number, hom.after.edits], ['5555555555555555', 13]);
-  const best = await describedWorld().best({ number: '5739516781234567', radius: 1, leaveOut: {} });
-  assert.ok(best.rows.some(row => row.badges.some(badge => badge.id === 'HOMOGENEOUS')), 'listed although it changes 13 digits');
-});
-
-test('decimal badges with a set number of places can be left out of the best jars', async () => {
-  const ids = result => result.rows.flatMap(row => row.badges.map(badge => badge.id));
-  assert.ok(ids(await describedWorld().best({ number: '573951.678', radius: 2 })).includes('DEC_AT_5_PRIME'), 'ranked by default');
-  assert.equal(ids(await describedWorld().best({ number: '573951.678', radius: 2, leaveOut: { places: true } })).includes('DEC_AT_5_PRIME'), false);
-});
-
-test('a description that names an exact number without quotes is understood', async () => {
-  const omega = await describedWorld().jar('573951678123', 'GOOGOLOGY_OMEGA');
-  assert.equal(omega.after.number, '1234567890');
-});
-
-test('a complex or quaternion number is rewritten in its first number and keeps its imaginary part', async () => {
-  const complex = await world().jar('7.14159+2i', 'THREE');
-  assert.deepEqual([complex.after.number, complex.after.edits], ['3.14159+2i', 1], 'the Three jar changes 7 to 3 and leaves +2i alone');
-  const quaternion = await world().jar('7.14159+2i+5j+0k', 'THREE');
-  assert.deepEqual([quaternion.after.number, quaternion.after.edits], ['3.14159+2i+5j+0k', 1]);
-  const best = await world().best({ number: '7.14159+2i', radius: 2, leaveOut: { constants: true, arrows: true, rare: true, across: true } });
-  assert.equal(best.rows[0].number, '3.14159+2i');
-  assert.ok(best.rows.every(row => row.number.endsWith('+2i')), 'no result touches the imaginary part');
-});
-
-test('a badge about the imaginary digits is looked for in the imaginary coefficient', async () => {
-  const imaginary = await world().jar('7.14159+2i', 'IMAGINARY_X');
-  assert.deepEqual([imaginary.after?.number, imaginary.after?.edits], ['7.14159+7i', 1]);
+  const byBadge = Object.fromEntries(reply.rows.flatMap(row => row.badges.map(badge => [badge.id, { number: row.number, count: badge.count, guess: badge.guess }])));
+  assert.deepEqual(byBadge, {
+    DOUBLE_NINE: { number: '8699.5', count: 2, guess: false },
+    MEANING: { number: '8642.5', count: 1, guess: false },
+    SQUARE: { number: '8649.5', count: 1, guess: false },
+  });
+  const signedOut = await ask({ error: 'Sign in to use the shop.' }, 401);
+  assert.deepEqual([signedOut.ok, /Sign in/.test(signedOut.error)], [false, true]);
+  assert.deepEqual((await ask({ empty: 0, full: [], spent: 0, opened: [], algorithm: [] })).rows, [], 'no jars, nothing to rank');
 });

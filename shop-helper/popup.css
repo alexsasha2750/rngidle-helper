@@ -948,3 +948,5 @@ html[data-calm="true"] .glitch-state { animation: none !important; }
 .best-number { font: 700 17px var(--mono); overflow-wrap: anywhere; min-width: 0; }
 .best-badges { padding-left: 32px; font-size: 12px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
 .jar-changes { margin: 0; font: 600 13px var(--mono); overflow-wrap: anywhere; }
+
+.jar-rule { margin: 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }

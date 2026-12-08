@@ -22,7 +22,7 @@ const el = {
   negative: $('jar-negative'), negativeField: $('jar-negative-field'),
   params: $('jar-params'), imag: $('jar-imag'), type: $('jar-type'), part: $('jar-part'), partField: $('jar-part-field'),
   list: $('jar-list'), count: $('jar-count'), empty: $('jar-list-empty'), button: $('jar-button'), result: $('jar-result'),
-  bestForm: $('best-form'), bestNumber: $('best-number'), bestGroup: $('best-group'), bestRadius: $('best-radius'),
+  bestForm: $('best-form'), bestNumber: $('best-number'), bestGroup: $('best-group'),
   bestButton: $('best-button'), bestResult: $('best-result'),
   leaveBox: $('best-leave'), leaveConstants: $('best-leave-constants'), leaveArrows: $('best-leave-arrows'), leaveRare: $('best-leave-rare'), leaveAcross: $('best-leave-across'), leavePlaces: $('best-leave-places'), bestOwned: $('best-owned'),
 };
@@ -214,8 +214,11 @@ export function render(result, target = el.result) {
     before.append(make('span', 'checker-result-label', t('checker.jarNow')), make('strong', '', t('checker.jarEpValue', { ep: full(result.ep) })));
     detail.append(before);
   }
+  if (result.rule) {
+    detail.append(make('p', 'jar-rule', t('checker.jarRule', { rule: result.rule.text })), make('p', 'fine-print', t(result.rule.sure ? 'checker.jarRuleGame' : 'checker.jarRuleGuess')));
+    if (after?.random) detail.append(make('p', 'fine-print', t('checker.jarRandom')));
+  }
   if (holds && !after) detail.append(make('p', 'fine-print', t('checker.jarUnknown')));
-  if (holds && !after && !result.complete) detail.append(make('p', 'fine-print', t('checker.jarSlow')));
   out.append(detail);
   target.replaceChildren(out);
   reveal(target);
@@ -253,7 +256,6 @@ async function check(event) {
 export function renderBest(result, target = el.bestResult) {
   const out = make('div', 'jar-answer');
   out.append(summaryCard({ number: result.number, rarity: result.rarity, label: t('checker.jarNow'), ep: result.ep }));
-  if (result.complete === false) out.append(make('p', 'fine-print', t('checker.bestSlow')));
   if (!result.rows.length) {
     out.append(make('p', 'fine-print', t(result.jars === undefined ? 'checker.bestNone' : 'checker.bestOwnedNone')));
     target.replaceChildren(out);
@@ -276,13 +278,15 @@ export function renderBest(result, target = el.bestResult) {
     if (tier) head.append(rarityPill(tier, { small: true }));
     const figures = make('span', 'best-figures');
     figures.append(make('strong', 'best-gain', `+${short(row.gain)} EP`), make('span', 'best-after', t('checker.jarEpValue', { ep: short(row.ep) })), make('span', 'best-after', t('checker.bestEdits', { count: row.edits })));
-    const names = row.badges.map(badge => `${badge.emoji} ${badge.label}${badge.count > 1 ? ` ×${badge.count}` : ''}`.trim());
+    if (row.random) figures.append(make('span', 'best-after', t('checker.bestRandom')));
+    const names = row.badges.map(badge => `${badge.emoji} ${badge.label}${badge.guess ? '*' : ''}${badge.count > 1 ? ` ×${badge.count}` : ''}`.trim());
     if (row.more) names.push(t('checker.bestMore', { count: row.more }));
     pick.append(head, figures, make('span', 'best-badges', names.join(' · ')));
     item.append(pick);
     list.append(item);
   });
   out.append(list, make('p', 'fine-print', t('checker.bestLooked', { count: grouped(result.looked) })));
+  if (result.rows.some(row => row.badges.some(badge => badge.guess))) out.append(make('p', 'fine-print', t('checker.bestGuessNote')));
   target.replaceChildren(out);
   reveal(target);
 }
@@ -293,11 +297,10 @@ async function findBest(event) {
   event?.preventDefault();
   const number = el.bestNumber.value.trim();
   if (!number) { message(el.bestResult, 'checker-error', t('checker.jarNeedNumber')); el.bestNumber.focus(); return; }
-  const radius = Number(el.bestRadius.value);
   el.bestButton.disabled = true;
   message(el.bestResult, 'checker-loading', t('checker.bestSearching'));
   const leaveOut = { constants: el.leaveConstants.checked, arrows: el.leaveArrows.checked, rare: el.leaveRare.checked, across: el.leaveAcross.checked, places: el.leavePlaces.checked };
-  const reply = await send({ type: 'BEST_JARS', number, radius, group: el.bestGroup.value, leaveOut, owned: el.bestOwned.checked });
+  const reply = await send({ type: 'BEST_JARS', number, group: el.bestGroup.value, leaveOut, owned: el.bestOwned.checked });
   el.bestButton.disabled = false;
   if (reply.ok && reply.result) { bestRows = reply.result.rows; renderBest(reply.result); }
   else message(el.bestResult, 'checker-error', reply.error || t('checker.jarFailed'));
@@ -352,7 +355,7 @@ if (el.form) {
 
   // A new key, so everyone starts with the four leave-out options on.
   const OPTIONS_KEY = 'bestJarOptions2';
-  const options = { group: el.bestGroup, radius: el.bestRadius, constants: el.leaveConstants, arrows: el.leaveArrows, rare: el.leaveRare, across: el.leaveAcross, places: el.leavePlaces, owned: el.bestOwned };
+  const options = { group: el.bestGroup, constants: el.leaveConstants, arrows: el.leaveArrows, rare: el.leaveRare, across: el.leaveAcross, places: el.leavePlaces, owned: el.bestOwned };
   const syncOptions = () => {
     const owned = el.bestOwned.checked;
     el.bestGroup.disabled = owned;
