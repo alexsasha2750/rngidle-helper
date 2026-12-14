@@ -11,7 +11,7 @@ import { normalizeUiPrefs, wantsEvent } from './ui-prefs.js';
 import { bundleSignature, rulesOf, withBundleRule } from './bundle.js';
 import { createUpdateService } from './update-service.js';
 import { registerMenuCommands } from './menu-commands.js';
-import { checkCatalogInPage, checkNumberInPage, jarInPage } from './game-page.js';
+import { checkCatalogInPage, checkNumberInPage, jarInPage, rollSearchInPage } from './game-page.js';
 import { ensureItemIds } from './item-ids.js';
 
 const ALARM = 'check-shop';
@@ -616,6 +616,26 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         return { ok: false, error: 'Could not access the game. Reload the RNGidle tab and try again.' };
       }
     })().then(sendResponse, () => sendResponse({ ok: false, error: 'Could not check that.' }));
+    return true;
+  }
+  if (message?.type === 'ROLL_SEARCH') {
+    (async () => {
+      const op = ['start', 'status', 'go', 'stop'].includes(message.op) ? message.op : '';
+      if (!op) return { ok: false, error: 'badOp' };
+      const tab = await getTab();
+      if (!tab) return { ok: false, error: 'noTab' };
+      try {
+        const frames = await chrome.scripting.executeScript({
+          target: { tabId: tab.id }, world: 'MAIN', func: rollSearchInPage,
+          args: [op, { query: typeof message.query === 'string' ? message.query.slice(0, 60) : '', from: Number(message.from) || 0, index: Number(message.index) }],
+        });
+        const reply = frames?.[0]?.result;
+        if (!reply?.ok) return { ok: false, error: String(reply?.error || 'failed').slice(0, 40) };
+        return { ...reply, items: Array.isArray(reply.items) ? reply.items.slice(0, 300).map(item => ({ index: Number(item.index) || 0, number: String(item.number ?? '').slice(0, 80) })) : undefined };
+      } catch {
+        return { ok: false, error: 'noTab' };
+      }
+    })().then(sendResponse, () => sendResponse({ ok: false, error: 'failed' }));
     return true;
   }
   if (message?.type === 'SETTINGS_CHANGED') {

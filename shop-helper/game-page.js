@@ -845,3 +845,106 @@ export async function jarInPage(op, input = {}) {
     return fail(error?.message || 'The game could not analyze this number.');
   }
 }
+
+// Find a part in the numbers of the rolling session on screen (the roll grid of a bulk). The grid's own state
+// holds every roll (BulkRoll.number); only a window of cards is drawn, so a hit is shown by scrolling the grid
+// to its row. The scan runs in the page in chunks (so the page stays usable) and keeps its state on window, so
+// the popup can poll it and jump to a hit while the scan is still going.
+//   start { query }   status { from }   go { index }   stop
+export function rollSearchInPage(op, input = {}) {
+  const KEY = '__shRollSearch';
+  const fiberOf = node => { const key = Object.keys(node).find(name => name.startsWith('__reactFiber$')); return key ? node[key] : null; };
+  const findGrid = () => {
+    const node = document.querySelector('.batch-grid-scroll');
+    if (!node) return null;
+    for (let fiber = fiberOf(node); fiber; fiber = fiber.return) {
+      const bulk = fiber.memoizedProps?.bulk;
+      if (bulk && Array.isArray(bulk.grid)) return { node, bulk };
+    }
+    return null;
+  };
+  const clean = text => String(text ?? '').replace(/\s+/g, '').replace(/−/g, '-');
+  // A whole number ("314"), exact decimals (".314" starts the decimals), part of the first number ("12.31"),
+  // or part of the imaginary side ("4i", "+5j").
+  const parse = raw => {
+    const q = clean(raw);
+    if (!q || q.length > 60 || !/^[-+0-9.ijk]+$/.test(q)) return null;
+    if (/[ijk]/.test(q)) return { kind: 'imag', q };
+    if (/^\.\d+$/.test(q)) return { kind: 'dec', q: q.slice(1) };
+    if (/^-?\d+\.\d+$/.test(q)) return { kind: 'text', q };
+    if (/^\d+$/.test(q)) return { kind: 'whole', q };
+    return null;
+  };
+  const hit = (query, number) => {
+    const text = clean(number);
+    const at = text.search(/[+\-]?\d+(?:\.\d+)?[ijk]/);
+    const real = at < 0 ? text : text.slice(0, at);
+    const tail = at < 0 ? '' : text.slice(at);
+    if (query.kind === 'imag') return tail.includes(query.q);
+    const [whole, decimals = ''] = real.replace(/^-/, '').split('.');
+    if (query.kind === 'whole') return whole.includes(query.q);
+    if (query.kind === 'dec') return decimals.startsWith(query.q);
+    return real.includes(query.q);
+  };
+  const state = window[KEY];
+
+  if (op === 'stop') { if (state) state.stop = true; return { ok: true }; }
+  if (op === 'start') {
+    if (state) state.stop = true;
+    const query = parse(input.query);
+    if (!query) return { ok: false, error: 'badQuery' };
+    const found = findGrid();
+    if (!found || !found.bulk.grid.length) return { ok: false, error: 'noRolls' };
+    const s = { query, grid: found.bulk.grid, scanned: 0, total: found.bulk.grid.length, matches: [], done: false, stop: false };
+    window[KEY] = s;
+    const step = () => {
+      if (s.stop) return;
+      const end = Math.min(s.total, s.scanned + 1500);
+      for (; s.scanned < end; s.scanned++) {
+        const number = s.grid[s.scanned]?.number;
+        if (typeof number === 'string' && hit(s.query, number)) s.matches.push(s.scanned);
+      }
+      if (s.scanned >= s.total) s.done = true; else setTimeout(step, 0);
+    };
+    step();
+    return { ok: true, total: s.total };
+  }
+  if (!state) return { ok: false, error: 'noSearch' };
+  if (op === 'status') {
+    const from = Math.max(0, Math.floor(Number(input.from)) || 0);
+    return {
+      ok: true, scanned: state.scanned, total: state.total, done: state.done, count: state.matches.length,
+      items: state.matches.slice(from, from + 300).map(index => ({ index, number: String(state.grid[index]?.number ?? '').slice(0, 80) })),
+    };
+  }
+  if (op === 'go') {
+    const index = Math.floor(Number(input.index));
+    if (!Number.isInteger(index) || index < 0 || index >= state.total) return { ok: false, error: 'badIndex' };
+    const found = findGrid();
+    if (!found) return { ok: false, error: 'noRolls' };
+    if (found.bulk.phase !== 'paused') return { ok: false, error: 'notPaused' };
+    const { node } = found;
+    // The grid's own layout (batch-layout.ts): 140 px columns, 64 px rows, 12 px gaps (112 / 54 / 8 at 480 px).
+    const mobile = node.clientWidth <= 480;
+    const gap = mobile ? 8 : 12;
+    const rowHeight = mobile ? 54 : 64;
+    const stride = rowHeight + gap;
+    const columns = Math.max(1, Math.floor((Math.min(node.clientWidth, 1160) - gap + gap) / ((mobile ? 112 : 140) + gap)));
+    const row = Math.floor(index / columns);
+    const max = Math.max(0, node.scrollHeight - node.clientHeight);
+    const fromTop = Math.min(max, Math.max(0, gap + row * stride - node.clientHeight / 2 + rowHeight / 2));
+    // The paused grid is a reversed column: scrollTop is 0 at the bottom and negative going up.
+    node.scrollTop = Math.min(0, Math.max(-max, fromTop - max));
+    setTimeout(() => {
+      const grid = node.querySelector('.batch-grid');
+      const startRow = Math.round((grid?.previousElementSibling?.offsetHeight || 0) / stride);
+      const card = grid?.children[index - startRow * columns];
+      if (!card) return;
+      card.style.outline = '3px solid #8b6cff';
+      card.style.outlineOffset = '2px';
+      setTimeout(() => { card.style.outline = ''; card.style.outlineOffset = ''; }, 2500);
+    }, 350);
+    return { ok: true };
+  }
+  return { ok: false, error: 'badOp' };
+}

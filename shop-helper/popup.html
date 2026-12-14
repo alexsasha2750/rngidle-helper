@@ -18,6 +18,7 @@
     <script type="module" src="popup-history.js"></script>
     <script type="module" src="popup-settings.js"></script>
     <script type="module" src="popup-jar.js"></script>
+    <script type="module" src="popup-rolls.js"></script>
     <script type="module" src="popup-update.js"></script>
     <script type="module" src="popup-launcher.js"></script>
   </head>
@@ -442,6 +443,7 @@
               <span class="tab-thumb" aria-hidden="true"></span>
               <button class="tab" id="subtab-number" type="button" role="tab" aria-selected="true" aria-controls="subpanel-number" data-tab="number" data-i18n="checker.tabNumber">Number</button>
               <button class="tab" id="subtab-jar" type="button" role="tab" aria-selected="false" aria-controls="subpanel-jar" data-tab="jar" tabindex="-1" data-i18n="checker.tabJar">Jar</button>
+              <button class="tab" id="subtab-rolls" type="button" role="tab" aria-selected="false" aria-controls="subpanel-rolls" data-tab="rolls" tabindex="-1" data-i18n="checker.tabRolls">Find in rolls</button>
               <button class="tab" id="subtab-best" type="button" role="tab" aria-selected="false" aria-controls="subpanel-best" data-tab="best" tabindex="-1" data-i18n="checker.tabBest">Best jar</button>
             </div>
 
@@ -573,6 +575,24 @@
               </section>
 
               <section class="jar-result" id="jar-result" role="status" aria-live="polite" aria-atomic="true"></section>
+            </section>
+
+            <section class="subpanel" id="subpanel-rolls" role="tabpanel" aria-labelledby="subtab-rolls" hidden>
+              <section class="card hero jar-hero" aria-labelledby="rolls-heading">
+                <div class="hero-head">
+                  <span class="hero-mark" aria-hidden="true">🔎</span>
+                  <div>
+                    <h2 id="rolls-heading" data-i18n="checker.rollsTitle">Find in my rolls</h2>
+                    <p data-i18n="checker.rollsSub">Search every number of the rolling session on screen for a part, then jump to the hits.</p>
+                  </div>
+                </div>
+                <form id="rolls-form" class="jar-form" novalidate>
+                  <input id="rolls-query" class="jar-big-input" type="text" maxlength="60" autocomplete="off" spellcheck="false" data-i18n-attr="placeholder:checker.rollsPlaceholder;aria-label:checker.rollsLabel" placeholder="314, .314, 4i …" aria-label="Part to find">
+                  <button class="btn btn-primary btn-large" id="rolls-button" type="submit"><span class="btn-label" data-i18n="checker.rollsFind">Search my rolls</span></button>
+                </form>
+                <p class="fine-print" data-i18n="checker.rollsHelp">“314” finds it in the whole part, “.314” finds decimals that start with it (753291.314, 197342.3148690), “12.31” finds it in the first number, “4i” finds it in the imaginary part. Needs the session’s numbers open on screen (paused) to jump to a hit.</p>
+              </section>
+              <section class="jar-result" id="rolls-result" role="status" aria-live="polite"></section>
             </section>
 
             <section class="subpanel" id="subpanel-best" role="tabpanel" aria-labelledby="subtab-best" hidden>

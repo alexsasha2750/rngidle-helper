@@ -950,3 +950,5 @@ html[data-calm="true"] .glitch-state { animation: none !important; }
 .jar-changes { margin: 0; font: 600 13px var(--mono); overflow-wrap: anywhere; }
 
 .jar-rule { margin: 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+
+.rolls-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 360px; overflow-y: auto; }
