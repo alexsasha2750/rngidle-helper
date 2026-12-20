@@ -1,0 +1,20 @@
+{
+  "title": "Étal de Glitch",
+  "stateChecking": "Vérification…",
+  "looking": "Recherche de Glitch…",
+  "tabChecking": "Onglet du jeu : vérification…",
+  "walletUnknown": "EP : inconnu",
+  "noteStrong": "Vous répondez à ses épreuves.",
+  "noteTail": "Glitch vous pose des questions avant chaque achat et réussir achète l’article. Gardez le menu ouvert pendant une épreuve.",
+  "alertTitle": "M’alerter quand Glitch passe",
+  "alertOff": "Désactivé · s’applique aussitôt",
+  "waresTitle": "Articles",
+  "waresSub": "Cochez ceux que vous voulez. Ils filtrent l’alerte et forment votre file d’épreuves.",
+  "loading": "Chargement…",
+  "planTotalLabel": "Total des articles cochés",
+  "planWalletLabel": "Vous avez",
+  "takeTrial": "Passer l’épreuve",
+  "trialTitle": "Épreuve de Glitch",
+  "trialProgress": "Progression",
+  "trialResults": "Résultats jusqu’ici"
+}

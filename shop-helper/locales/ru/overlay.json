@@ -1,0 +1,28 @@
+{
+  "menuLabel": "RNGidle Shop Helper",
+  "openMenu": "Открыть RNGidle Shop Helper",
+  "hideMenu": "Скрыть RNGidle Shop Helper",
+  "tipOn": "Shop Helper {version} · автопокупка вкл.",
+  "tipOff": "Shop Helper {version} · автопокупка выкл.",
+  "tipGlitch": "У Glitch есть нужный вам товар",
+  "tipUpdate": "Доступен Shop Helper {version}",
+  "dragHint": "Перетащите для перемещения",
+  "moveHint": "Перетащите кнопку или удерживайте Shift со стрелками, чтобы сдвинуть её.",
+  "glitchTitle": "Glitch здесь",
+  "glitchText": {
+    "one": "{count} из нужных товаров на его полке.",
+    "few": "{count} из нужных товаров на его полке.",
+    "many": "{count} из нужных товаров на его полке.",
+    "other": "{count} из нужных товаров на его полке."
+  },
+  "glitchOpen": "Открыть",
+  "glitchDismiss": "Скрыть",
+  "updateTitle": "Доступно обновление",
+  "updateText": "Shop Helper {version} готов к загрузке.",
+  "updateDownload": "Скачать",
+  "updateLater": "Не сейчас",
+  "updateDetails": "Подробнее",
+  "updateDownloading": "Скачивание…",
+  "updateStarted": "Загрузка началась.",
+  "updateFailed": "Загрузка не началась. Откройте «Подробнее», чтобы повторить."
+}

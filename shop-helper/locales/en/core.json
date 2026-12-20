@@ -1,1 +1,16 @@
-{}
+{
+  "brandSub": "for RNGidle",
+  "hideMenu": "Hide menu",
+  "hideMenuTitle": "Hide menu (Esc)",
+  "sectionsLabel": "Sections",
+  "tabAutobuy": "Auto-buy",
+  "tabGlitch": "Glitch",
+  "tabChecker": "Checker",
+  "tabCheckerLabel": "Number checker",
+  "tabHistory": "History",
+  "tabSettings": "Settings",
+  "footerNote": "Menu on rngidle.fun",
+  "footerEmbedded": "Stays open while you play",
+  "inGameButton": "In-game button",
+  "inGameButtonHelp": "Shows or hides the floating button that opens this menu on rngidle.fun. Turn it off and reopen the menu from the toolbar icon."
+}

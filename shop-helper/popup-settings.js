@@ -3,8 +3,10 @@ import { buildBackup, parseBackup } from './backup.js';
 import { onPrefs, prefs, savePrefs, cue } from './popup-prefs.js';
 import { send } from './popup-format.js';
 
+const t = (key, params) => globalThis.shopHelperI18n?.t(key, params) ?? key;
 const $ = id => document.getElementById(id);
 const el = {
+  lang: $('lang-choice'),
   theme: $('theme-choice'), compact: $('compact-toggle'), calm: $('calm-glitch'), potionNumbers: $('potion-numbers'), gpu: $('discrete-gpu'), antiKick: $('anti-kick'),
   desktop: $('chan-desktop'), sound: $('chan-sound'), flash: $('chan-flash'), volume: $('sound-volume'),
   testSound: $('test-sound'), testNotify: $('test-notify'),
@@ -14,6 +16,10 @@ const el = {
 };
 
 function render(p) {
+  if (el.lang) {
+    const choice = ['auto', 'en', 'ru', 'fr'].includes(p.lang) ? p.lang : 'auto';
+    el.lang.value = choice;
+  }
   for (const radio of el.theme.querySelectorAll('input[type="radio"]')) radio.checked = radio.value === p.theme;
   el.compact.checked = p.compact;
   el.calm.checked = p.calmGlitch;
@@ -29,9 +35,13 @@ function render(p) {
   el.eventPurchase.checked = p.events.purchase;
   el.eventBlack.checked = p.events.black;
   const anyWay = p.channels.desktop || p.channels.sound || p.channels.titleFlash;
-  el.note.textContent = anyWay ? '' : 'Nothing will alert you until you turn on at least one way to be told.';
+  el.note.textContent = anyWay ? '' : t('settings.alertsNoneNote');
 }
 
+el.lang?.addEventListener('change', () => {
+  void savePrefs({ lang: el.lang.value });
+  void globalThis.shopHelperI18n?.setLanguage?.(el.lang.value);
+});
 el.theme.addEventListener('change', event => {
   if (event.target instanceof HTMLInputElement && event.target.name === 'theme') void savePrefs({ theme: event.target.value });
 });
@@ -54,22 +64,20 @@ el.eventBlack.addEventListener('change', () => void savePrefs({ events: { black:
 
 el.testSound.addEventListener('click', () => {
   const played = cue('alert', { force: true });
-  el.note.textContent = played ? 'Played the alert chime at your volume.' : 'This browser would not play a sound here.';
+  el.note.textContent = t(played ? 'settings.soundPlayed' : 'settings.soundBlocked');
 });
 el.testNotify.addEventListener('click', () => {
   try {
     chrome.notifications.create(`rngidle-test-${Date.now()}`, {
       type: 'basic',
       iconUrl: chrome.runtime.getURL('icons/icon-128.png'),
-      title: 'Shop Helper test',
-      message: 'Desktop notifications are working.',
+      title: t('settings.notifyTitle'),
+      message: t('settings.notifyMessage'),
     }, () => {
-      el.note.textContent = chrome.runtime.lastError
-        ? 'Chrome would not show a notification. Check that notifications are allowed for Chrome in your system settings.'
-        : 'Sent a test notification.';
+      el.note.textContent = t(chrome.runtime.lastError ? 'settings.notifyBlocked' : 'settings.notifySent');
     });
   } catch {
-    el.note.textContent = 'Notifications are not available here.';
+    el.note.textContent = t('settings.notifyUnavailable');
   }
 });
 
@@ -91,7 +99,7 @@ el.exportButton.addEventListener('click', async () => {
   const saved = await chrome.storage.local.get(['settings', 'glitchPrefs', 'uiPrefs']);
   const text = buildBackup(saved);
   el.text.value = text;
-  say(await copyText(text) ? 'Copied. Paste it into the same box on another browser to load it there.' : 'Select the text above and copy it.');
+  say(t(await copyText(text) ? 'settings.backupCopied' : 'settings.backupCopyManual'));
 });
 
 el.importButton.addEventListener('click', async () => {
@@ -99,8 +107,8 @@ el.importButton.addEventListener('click', async () => {
   if (!parsed.ok) { say(parsed.error); return; }
   const applied = [];
   const write = {};
-  if (parsed.glitchPrefs) { write.glitchPrefs = parsed.glitchPrefs; applied.push('Glitch wares and alert'); }
-  if (parsed.uiPrefs) { write.uiPrefs = parsed.uiPrefs; applied.push('menu preferences'); }
+  if (parsed.glitchPrefs) { write.glitchPrefs = parsed.glitchPrefs; applied.push(t('settings.backupPartGlitch')); }
+  if (parsed.uiPrefs) { write.uiPrefs = parsed.uiPrefs; applied.push(t('settings.backupPartPrefs')); }
   if (Object.keys(write).length) {
     await chrome.storage.local.set(write).catch(() => {});
     if (write.glitchPrefs) void send({ type: 'GLITCH_PREFS_CHANGED' });
@@ -108,11 +116,13 @@ el.importButton.addEventListener('click', async () => {
   if (parsed.settings) {
     // popup.js owns the unsaved-changes flow for auto-buy settings.
     document.dispatchEvent(new CustomEvent('shophelper:import-settings', { detail: parsed.settings }));
-    applied.push('auto-buy settings (not saved yet)');
+    applied.push(t('settings.backupPartAutobuy'));
   }
-  const tail = parsed.settings ? ' Open Auto-buy and choose Save settings to apply them; auto-buy stays off until you switch it on.' : '';
-  say(`Loaded ${applied.join(', ')}.${tail}`);
+  const tail = parsed.settings ? t('settings.backupSaveHint') : '';
+  say(`${t('settings.backupLoaded', { parts: applied.join(', ') })}${tail}`);
 });
 
 onPrefs(render);
+globalThis.shopHelperI18n?.ready?.then(() => render(prefs()));
+globalThis.shopHelperI18n?.onChange?.(() => render(prefs()));
 render(prefs());

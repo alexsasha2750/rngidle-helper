@@ -1,0 +1,16 @@
+{
+  "brandSub": "pour RNGidle",
+  "hideMenu": "Masquer le menu",
+  "hideMenuTitle": "Masquer le menu (Échap)",
+  "sectionsLabel": "Sections",
+  "tabAutobuy": "Achat auto",
+  "tabGlitch": "Glitch",
+  "tabChecker": "Vérif.",
+  "tabCheckerLabel": "Vérificateur de nombres",
+  "tabHistory": "Historique",
+  "tabSettings": "Paramètres",
+  "footerNote": "Menu sur rngidle.fun",
+  "footerEmbedded": "Reste ouvert pendant que vous jouez",
+  "inGameButton": "Bouton en jeu",
+  "inGameButtonHelp": "Affiche ou masque le bouton flottant ouvrant ce menu sur rngidle.fun. S’il est masqué, rouvrez le menu depuis l’icône de la barre d’outils."
+}

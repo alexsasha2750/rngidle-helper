@@ -1,0 +1,26 @@
+{
+  "menuLabel": "RNGidle Shop Helper",
+  "openMenu": "Ouvrir RNGidle Shop Helper",
+  "hideMenu": "Masquer RNGidle Shop Helper",
+  "tipOn": "Shop Helper {version} · achat auto activé",
+  "tipOff": "Shop Helper {version} · achat auto désactivé",
+  "tipGlitch": "Glitch propose quelque chose que vous voulez",
+  "tipUpdate": "Shop Helper {version} est disponible",
+  "dragHint": "Glisser pour déplacer",
+  "moveHint": "Glissez le bouton, ou maintenez Maj avec les flèches pour le déplacer.",
+  "glitchTitle": "Glitch est là",
+  "glitchText": {
+    "one": "{count} des articles voulus est sur son étal.",
+    "other": "{count} des articles voulus sont sur son étal."
+  },
+  "glitchOpen": "Ouvrir",
+  "glitchDismiss": "Ignorer",
+  "updateTitle": "Mise à jour disponible",
+  "updateText": "Shop Helper {version} est prêt à être téléchargé.",
+  "updateDownload": "Télécharger",
+  "updateLater": "Plus tard",
+  "updateDetails": "Détails",
+  "updateDownloading": "Téléchargement…",
+  "updateStarted": "Le téléchargement a commencé.",
+  "updateFailed": "Le téléchargement n’a pas démarré. Ouvrez Détails pour réessayer."
+}

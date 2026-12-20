@@ -1,1 +1,20 @@
-{}
+{
+  "title": "Glitch’s market",
+  "stateChecking": "Checking…",
+  "looking": "Looking for Glitch…",
+  "tabChecking": "Game tab: checking…",
+  "walletUnknown": "EP: unknown",
+  "noteStrong": "You answer his trials.",
+  "noteTail": "Glitch quizzes you before every purchase and passing it buys the item. Keep the in-game menu open so a trial is not interrupted.",
+  "alertTitle": "Alert me when Glitch visits",
+  "alertOff": "Off · applies instantly",
+  "waresTitle": "Wares",
+  "waresSub": "Tick what you want. Ticked wares narrow the alert and form your trial queue.",
+  "loading": "Loading…",
+  "planTotalLabel": "Ticked wares together",
+  "planWalletLabel": "You have",
+  "takeTrial": "Take the trial",
+  "trialTitle": "Glitch’s trial",
+  "trialProgress": "Progress",
+  "trialResults": "Results so far"
+}

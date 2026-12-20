@@ -2,7 +2,10 @@
 import { ep, make, when } from './popup-format.js';
 import { entryTitle, FILTERS, resultInfo, sourceLabel, totals, visibleEntries } from './history-view.js';
 
+const t = (key, params) => globalThis.shopHelperI18n?.t(key, params) ?? key;
 const $ = id => document.getElementById(id);
+const SOURCE_KEYS = { shop: 'history.sourceShop', bundle: 'history.sourceBundle', black: 'history.sourceBlack', glitch: 'history.sourceGlitch' };
+const RESULT_KEYS = { bought: 'history.resultBought', declined: 'history.resultDeclined', uncertain: 'history.resultUncertain', dryrun: 'history.resultDryrun' };
 const el = {
   count: $('history-count'), today: $('history-today'), todayCount: $('history-today-count'), total: $('history-total'),
   filters: $('history-filters'), empty: $('history-empty'), list: $('history-list'),
@@ -13,7 +16,7 @@ const state = { list: [], filter: 'all' };
 
 function render() {
   const sums = totals(state.list);
-  el.count.textContent = `${state.list.length} ${state.list.length === 1 ? 'entry' : 'entries'}`;
+  el.count.textContent = t('history.count', { count: state.list.length });
   el.today.textContent = `${ep(sums.spentToday)} EP`;
   el.todayCount.textContent = String(sums.boughtToday);
   el.total.textContent = `${ep(sums.spent)} EP`;
@@ -23,12 +26,14 @@ function render() {
   }
   const rows = visibleEntries(state.list, state.filter);
   el.empty.hidden = rows.length > 0;
-  el.empty.textContent = state.list.length ? 'Nothing from this shop yet.' : 'No purchases yet. They show up here as they happen.';
+  el.empty.textContent = t(state.list.length ? 'history.emptyShop' : 'history.empty');
   el.footer.hidden = state.list.length === 0;
 
   el.list.replaceChildren();
   for (const entry of rows) {
     const result = resultInfo(entry);
+    const resultLabel = t(RESULT_KEYS[entry?.result] ?? 'history.resultUnknown');
+    const sourceText = t(SOURCE_KEYS[entry?.source] ?? 'history.sourceOther');
     const row = make('li', `history-item is-${result.tone}`);
     const main = make('div', 'history-main');
     main.append(make('span', 'history-name', entryTitle(entry)));
@@ -36,7 +41,7 @@ function render() {
       main.append(make('span', 'history-price', `${ep(entry.total)} EP`));
     }
     const meta = make('div', 'history-meta');
-    meta.append(make('span', `state-pill is-${result.tone}`, result.text), make('span', 'history-source', `${sourceLabel(entry)} · ${when(entry.time)}`));
+    meta.append(make('span', `state-pill is-${result.tone}`, resultLabel), make('span', 'history-source', `${sourceText} · ${when(entry.time)}`));
     row.append(main, meta);
     if (typeof entry.message === 'string' && entry.message) row.append(make('p', 'history-note', entry.message));
     el.list.append(row);
@@ -76,4 +81,6 @@ chrome.storage.onChanged.addListener((changes, area) => {
   }
 });
 
+globalThis.shopHelperI18n?.ready?.then(() => render());
+globalThis.shopHelperI18n?.onChange?.(() => render());
 void load().catch(() => render());

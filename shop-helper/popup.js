@@ -665,6 +665,8 @@ function displayCheckerMessage(className, message) {
   addText(elements.numberCheckerResult, "p", className, message);
 }
 
+const t = (key, params) => globalThis.shopHelperI18n?.t(key, params) ?? key;
+
 function displayNumberResult(result) {
   const container = elements.numberCheckerResult;
   container.replaceChildren();
@@ -673,7 +675,7 @@ function displayNumberResult(result) {
   summary.className = "checker-summary";
   const numberBlock = document.createElement("div");
   numberBlock.className = "checker-number-block";
-  addText(numberBlock, "span", "checker-result-label", "Number");
+  addText(numberBlock, "span", "checker-result-label", t("checker.jarNumber"));
   const rarity = normalizeRarity(result.rarity);
   const numberRow = document.createElement("div");
   numberRow.className = "checker-number-row";
@@ -684,7 +686,7 @@ function displayNumberResult(result) {
 
   const scoreBlock = document.createElement("div");
   scoreBlock.className = "checker-score-block";
-  addText(scoreBlock, "span", "checker-score-label", "Total score");
+  addText(scoreBlock, "span", "checker-score-label", t("checker.totalScore"));
   addText(scoreBlock, "strong", "checker-score", `${formatEPValue(result.totalScore)} EP`);
   const compact = compactEPValue(result.totalScore);
   if (compact) addText(scoreBlock, "span", "checker-score-compact", `≈ ${compact} EP`);
@@ -696,13 +698,13 @@ function displayNumberResult(result) {
   const scoringCount = badges.filter((badge) => badge?.isScoring !== false).length;
   const head = document.createElement("div");
   head.className = "checker-badges-head";
-  const badgeHeading = addText(head, "h3", "checker-badges-heading", "Badges");
+  const badgeHeading = addText(head, "h3", "checker-badges-heading", t("checker.badgesHeading"));
   badgeHeading.id = "number-checker-badges-heading";
-  addText(head, "span", "count-badge", `${badges.length} found · ${scoringCount} score`);
+  addText(head, "span", "count-badge", `${badges.length} · ${scoringCount}`);
   container.append(head);
 
   if (badges.length === 0) {
-    addText(container, "p", "checker-no-badges", "No badges returned for this number.");
+    addText(container, "p", "checker-no-badges", t("checker.noBadges"));
     return;
   }
 
@@ -717,7 +719,7 @@ function displayNumberResult(result) {
     addText(row, "span", "checker-badge-name", name || String(badge?.id ?? "Badge"));
     if (badge?.isScoring === false) {
       row.classList.add("is-muted");
-      addText(row, "span", "checker-nonscoring", "Doesn’t score");
+      addText(row, "span", "checker-nonscoring", t("checker.doesntScore"));
     } else {
       row.classList.add("is-scoring");
       if (badge?.score !== undefined && badge.score !== null) {
@@ -737,7 +739,7 @@ async function checkNumber(event) {
   const number = elements.numberCheckerInput.value.trim();
   saveNumberState();
   if (!number) {
-    displayCheckerMessage("checker-error", "Enter a number or expression to check.");
+    displayCheckerMessage("checker-error", t("checker.enterValue"));
     elements.numberCheckerInput.focus();
     return;
   }
@@ -745,13 +747,13 @@ async function checkNumber(event) {
   elements.numberCheckerButton.disabled = true;
   elements.numberCheckerButton.classList.add("is-busy");
   elements.numberCheckerResult.setAttribute("aria-busy", "true");
-  displayCheckerMessage("checker-loading", "Checking preview…");
+  displayCheckerMessage("checker-loading", t("checker.checkingPreview"));
   try {
     const response = await chrome.runtime.sendMessage({ type: "CHECK_NUMBER", number });
     if (!response || response.ok !== true) {
-      displayCheckerMessage("checker-error", response?.error || "Could not check that value. Try another number or expression.");
+      displayCheckerMessage("checker-error", response?.error || t("checker.checkError"));
     } else if (!response.result || typeof response.result !== "object") {
-      displayCheckerMessage("checker-error", "The number checker returned an incomplete result. Try again.");
+      displayCheckerMessage("checker-error", t("checker.incompleteResult"));
     } else {
       checker.fullLatest = response.result;
       saveNumberState();
@@ -947,18 +949,20 @@ function renderCompare() {
   elements.compareCols.replaceChildren();
   elements.compareBadges.replaceChildren();
   if (!pinned) return;
-  addCompareColumn(pinned, "Pinned");
+  addCompareColumn(pinned, t("checker.pinnedLabel"));
   if (!show) {
-    elements.compareVerdict.textContent = "Check another number to compare it with the pinned one.";
+    elements.compareVerdict.textContent = t("checker.comparePrompt");
     return;
   }
-  addCompareColumn(latest, "Latest");
+  addCompareColumn(latest, t("checker.latestLabel"));
   const delta = latest.totalScore - pinned.totalScore;
   const ratio = pinned.totalScore > 0 && latest.totalScore > 0 ? latest.totalScore / pinned.totalScore : null;
-  elements.compareVerdict.textContent = delta === 0 ? "Both score the same."
-    : `${latest.number.length > 18 ? "The latest" : latest.number} scores ${compactEPValue(Math.abs(delta)) || formatEPValue(Math.abs(delta))} EP ${delta > 0 ? "more" : "less"}${ratio ? ` (×${ratio >= 10 ? Math.round(ratio) : ratio.toFixed(2)})` : ""}.`;
+  const name = latest.number.length > 18 ? t("checker.compareLatestWord") : latest.number;
+  const ratioText = ratio ? ` (×${ratio >= 10 ? Math.round(ratio) : ratio.toFixed(2)})` : "";
+  elements.compareVerdict.textContent = delta === 0 ? t("checker.compareSame")
+    : t(delta > 0 ? "checker.compareMore" : "checker.compareLess", { name, delta: compactEPValue(Math.abs(delta)) || formatEPValue(Math.abs(delta)), ratio: ratioText });
   const diff = diffBadges(pinned, latest);
-  for (const [heading, badges] of [["Only pinned", diff.onlyA], ["Only latest", diff.onlyB], ["Both", diff.both]]) {
+  for (const [heading, badges] of [[t("checker.onlyPinned"), diff.onlyA], [t("checker.onlyLatest"), diff.onlyB], [t("checker.both"), diff.both]]) {
     if (!badges.length) continue;
     const group = document.createElement("div");
     group.className = "compare-group";
@@ -984,12 +988,12 @@ function addPinButton(container, result) {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "btn btn-ghost btn-small";
-  button.textContent = pinned ? "Pinned for comparison" : "Pin to compare";
+  button.textContent = t(pinned ? "checker.pinnedCompare" : "checker.pinCompare");
   button.disabled = pinned;
   button.addEventListener("click", () => {
     checker.pinned = summarizeResult(result);
     persistChecker();
-    button.textContent = "Pinned for comparison";
+    button.textContent = t("checker.pinnedCompare");
     button.disabled = true;
     renderCompare();
   });
@@ -1000,7 +1004,10 @@ function addPinButton(container, result) {
 async function loadCheckerExtras() {
   let savedNumber = { input: "", result: null };
   try {
-    const stored = await chrome.storage.local.get(["checkerRecent", "checkerPinned", CHECKER_NUMBER_KEY]);
+    const [, stored] = await Promise.all([
+      globalThis.shopHelperI18n?.ready ?? Promise.resolve(),
+      chrome.storage.local.get(["checkerRecent", "checkerPinned", CHECKER_NUMBER_KEY]),
+    ]);
     const valid = (entry) => entry && typeof entry.number === "string" && Number.isFinite(Number(entry.totalScore)) && Array.isArray(entry.badges);
     checker.recent = Array.isArray(stored.checkerRecent) ? stored.checkerRecent.filter(valid).slice(0, RECENT_LIMIT) : [];
     checker.pinned = valid(stored.checkerPinned) ? stored.checkerPinned : null;
@@ -1021,6 +1028,10 @@ async function loadCheckerExtras() {
 
 function bindCheckerExtras() {
   elements.numberCheckerInput.addEventListener("input", () => saveNumberState());
+  globalThis.shopHelperI18n?.onChange?.(() => {
+    if (checker.fullLatest) displayNumberResult(checker.fullLatest);
+    renderCompare();
+  });
   elements.recentChips.addEventListener("click", (event) => {
     const chip = event.target.closest("[data-example]");
     if (!chip) return;
@@ -1037,7 +1048,7 @@ function bindCheckerExtras() {
     persistChecker();
     renderCompare();
     const pin = elements.numberCheckerResult.querySelector(".checker-actions button");
-    if (pin) { pin.disabled = false; pin.textContent = "Pin to compare"; }
+    if (pin) { pin.disabled = false; pin.textContent = t("checker.pinCompare"); }
   });
 }
 

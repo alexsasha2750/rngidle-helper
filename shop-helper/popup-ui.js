@@ -135,6 +135,10 @@
       if (event.target instanceof HTMLElement && event.target.matches("input, select, textarea")) return;
       hide();
     });
-    document.querySelector(".footer-note").textContent = "Stays open while you play";
+    const footerNote = document.querySelector(".footer-note");
+    if (footerNote) {
+      footerNote.setAttribute("data-i18n", "core.footerEmbedded");
+      footerNote.textContent = globalThis.shopHelperI18n?.t("core.footerEmbedded") ?? "Stays open while you play";
+    }
   }
 })();

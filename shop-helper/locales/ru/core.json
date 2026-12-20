@@ -1,0 +1,16 @@
+{
+  "brandSub": "для RNGidle",
+  "hideMenu": "Скрыть меню",
+  "hideMenuTitle": "Скрыть меню (Esc)",
+  "sectionsLabel": "Разделы",
+  "tabAutobuy": "Автопокупка",
+  "tabGlitch": "Glitch",
+  "tabChecker": "Чекер",
+  "tabCheckerLabel": "Проверка чисел",
+  "tabHistory": "История",
+  "tabSettings": "Настройки",
+  "footerNote": "Меню на rngidle.fun",
+  "footerEmbedded": "Остаётся открытым во время игры",
+  "inGameButton": "Кнопка в игре",
+  "inGameButtonHelp": "Показывает или скрывает плавающую кнопку, открывающую это меню на rngidle.fun. Если выключить, меню можно снова открыть по иконке расширения."
+}
