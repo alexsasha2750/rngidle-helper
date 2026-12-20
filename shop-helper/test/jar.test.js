@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { jarInPage } from '../game-page.js';
-import { filterBadges, badgeIdFor, labelFor, locateBadge, TYPES } from '../popup-jar.js';
+import { filterBadges, badgeIdFor, hyperMeta, labelFor, locateBadge, TYPES } from '../popup-jar.js';
 
 const DEFS = {
   A: { id: 'A', label: 'Alpha', emoji: '🅰️', ep: 10000 },
@@ -118,17 +118,25 @@ test('the chosen numbers and number type make the id the game knows', () => {
   assert.equal(badgeIdFor(imaginary, { n: 4 }), 'IMAGINARY_BASE_4_PRIME');
   assert.equal(badgeIdFor(imaginary, { n: 4 }, 'quaternion', 1), 'HCOMPLEX_2_1_IMAGINARY_BASE_4_PRIME');
   assert.equal(badgeIdFor(imaginary, { n: 4 }, 'octonion', 6), 'HCOMPLEX_3_6_IMAGINARY_BASE_4_PRIME');
+  assert.equal(badgeIdFor(imaginary, { n: 4 }, 'sedenion', 15), 'HCOMPLEX_4_15_IMAGINARY_BASE_4_PRIME');
+  assert.equal(badgeIdFor(imaginary, { n: 4 }, 'pathion', 31), 'HCOMPLEX_5_31_IMAGINARY_BASE_4_PRIME');
+  assert.equal(badgeIdFor(imaginary, { n: 4 }, 'chingon', 63), 'HCOMPLEX_6_63_IMAGINARY_BASE_4_PRIME');
+  assert.equal(badgeIdFor(imaginary, { n: 4 }, 'higher', 300, 9), 'HCOMPLEX_9_300_IMAGINARY_BASE_4_PRIME');
+  assert.deepEqual(hyperMeta('higher', 9), { level: 9, parts: 511 });
   assert.equal(badgeIdFor(cross, { a: 2, b: 7 }, 'quaternion', 1), 'DECIMAL_CROSS_BRIDGE_ASCENT_2_7', 'only imaginary badges have a number type');
-  assert.deepEqual(Object.keys(TYPES), ['complex', 'quaternion', 'octonion', 'sedenion']);
+  assert.deepEqual(Object.keys(TYPES), ['complex', 'quaternion', 'octonion', 'sedenion', 'pathion', 'chingon', 'routon', 'voudon', 'higher']);
 });
 
-test('a negative decimal badge needs a number that is both, and a quaternion badge needs a quaternion', async () => {
+test('a negative decimal badge needs a number that is both, and a quaternion, octonion or higher badge needs a hypercomplex number', async () => {
   assert.equal((await page().jar('12', 'NEG_DECIMAL_X')).reason, 'needsDecimal');
   assert.equal((await page().jar('-12', 'NEG_DECIMAL_X')).reason, 'needsDecimal');
   assert.equal((await page().jar('1.5', 'NEG_DECIMAL_X')).reason, 'needsNegative');
   assert.equal((await page().jar('-1.5', 'NEG_DECIMAL_X')).reason, '');
   assert.equal((await page().jar('3+4i', 'HCOMPLEX_2_1_IMAGINARY_X')).reason, 'needsHyper');
   assert.equal((await page().jar('1+2i+3j+4k', 'HCOMPLEX_2_1_IMAGINARY_X')).reason, '');
+  assert.equal((await page().jar('1+2e_1+3e_2+4e_3+5e_4+6e_5+7e_6+8e_7', 'IMAGINARY_X')).reason, '');
+  assert.equal((await page().jar('1+2e_1+3e_2+4e_3+5e_4+6e_5+7e_6+8e_7', 'HCOMPLEX_2_1_IMAGINARY_X')).reason, '');
+  assert.equal((await page().jar('1+2e₁+3e₂+4e₃+5e₄+6e₅+7e₆+8e₇', 'HCOMPLEX_2_1_IMAGINARY_X')).reason, '');
   const none = await page().jar('12', 'DECIMAL_CROSS_NOPE_2_2');
   assert.match(none.error, /try other numbers/);
 });
@@ -167,6 +175,10 @@ test('a jar the player owns is found again in the badge list', () => {
   assert.equal(locateBadge(list, 'NEG_A').negative, true);
   const quaternion = locateBadge(list, 'HCOMPLEX_2_1_IMAGINARY_X');
   assert.deepEqual([quaternion.badge.id, quaternion.type, quaternion.part], ['IMAGINARY_X', 'quaternion', 1]);
+  const pathion = locateBadge(list, 'HCOMPLEX_5_20_IMAGINARY_X');
+  assert.deepEqual([pathion.badge.id, pathion.type, pathion.part], ['IMAGINARY_X', 'pathion', 20]);
+  const higher = locateBadge(list, 'HCOMPLEX_9_300_IMAGINARY_X');
+  assert.deepEqual([higher.badge.id, higher.type, higher.level, higher.part], ['IMAGINARY_X', 'higher', 9, 300]);
   assert.equal(locateBadge(list, 'UNKNOWN'), null);
 });
 
@@ -193,10 +205,27 @@ const RULES = {
   CONSTANT_PI_5: { label: 'Pi · 5 places', description: 'Matches Pi through 5 fractional digits.', earns: (w, d) => w === '3' && d === '14159' },
   DECIMAL_CROSS_BRIDGE_ASCENT_1_5: { label: 'Ascending Across the Point · 1↔5', description: 'The combined digits strictly rise across the point.', earns: (w, d) => w + d === '123456' && d.length === 5 },
   DEC_AT_5_PRIME: { label: 'Decimal Prime Number · 5 places', description: 'Fractional digits: Divisible only by 1 and itself.', earns: (w, d) => d.length === 5 && isPrime(Number(d)) },
+  HOMOGENEOUS: { label: 'Homogeneous', description: 'All digits are identical.', earns: w => w.length > 1 && new Set(w).size === 1 },
+  BOOKENDS: { label: 'Bookends', description: 'The first two digits match the last two.', earns: w => w.length >= 4 && w.slice(0, 2) === w.slice(-2) },
+  MIRROR_BOOKENDS: { label: 'Mirror Bookends', description: 'First two digits are reversed as the last two.', earns: w => w.length >= 4 && w.slice(0, 2) === [...w.slice(-2)].reverse().join('') },
+  RHYME: { label: 'Rhyme', description: 'Contains the same 2+ digit substring twice.', earns: w => w.length >= 4 && w.slice(-4, -2) === w.slice(-2) },
+  TRIPS: { label: 'Three of a Kind', description: 'Contains three identical digits.', earns: w => [...new Set(w)].some(ch => [...w].filter(c => c === ch).length === 3) },
+  SLOPES: { label: 'Slopes', description: 'Digits never increase.', earns: w => w.length > 1 && [...w].every((c, i) => i === 0 || Number(c) <= Number(w[i - 1])) },
+  STEPS: { label: 'Steps', description: 'Digits never decrease.', earns: w => w.length > 1 && [...w].every((c, i) => i === 0 || Number(c) >= Number(w[i - 1])) },
+  HIGH_ROLLER: { label: 'High Roller', description: 'Contains only digits from 5 to 9.', earns: w => /^[5-9]+$/.test(w) },
+  TURTLE: { label: 'Turtle', description: 'All consecutive digits differ by at most 1.', earns: w => w.length > 1 && [...w].every((c, i) => i === 0 || Math.abs(Number(c) - Number(w[i - 1])) <= 1) },
+  FEATHER: { label: 'Feather', description: 'The sum of its digits is less than 15.', earns: w => [...w].reduce((s, c) => s + Number(c), 0) < 15 },
+  HEAVY: { label: 'Heavy', description: 'The sum of its digits exceeds 45.', earns: w => [...w].reduce((s, c) => s + Number(c), 0) > 45 },
+  COLOSSAL: { label: 'Colossal', description: 'A number greater than 999,000.', earns: w => BigInt(w) > 999000n },
+  SELF_RUN_2_5: { label: '2 2s Together', description: 'Exactly 2 copies of digit 2 in the integer, all touching in one run.', earns: w => w.includes('22') && [...w].filter(c => c === '2').length === 2 },
+  SIGNED_DERANGEMENT: { label: 'Derangement Magnitude', description: 'Derangement number.', earns: w => ['0', '1', '2', '9', '44', '265', '1854', '14833', '133496'].includes(w) },
+  DEC_AT_2_VORTROX_EXACT: { label: 'Decimal Vortrox · 2 places', description: 'Fractional digits: 92.', earns: (w, d) => d === '92' },
+  DECIMAL_PLACES_1: { label: '1 Decimal Place', description: 'Exactly 1 digits after the decimal point.', earns: (w, d) => d.length === 1 },
+  PRIME: { label: 'Prime Number', description: 'Divisible only by 1 and itself.', earns: w => isPrime(Number(w)) },
 };
 const analyseRules = number => {
-  const m = /^([-−]?)(\d+)(?:\.(\d+))?((?:[+\-−]\d+(?:\.\d+)?[ijk])*)$/.exec(String(number).replace(/\s+/g, ''));
-  if (!m) throw new Error('Enter coefficients such as 1+2i+3j+4k.');
+  const m = /^([-−]?)(\d+)(?:\.(\d+))?((?:[+\-−](?:\d+(?:\.\d+)?)?(?:[ijk]|e_[1-9]\d*|e[₁-₉][₀-₉]*))*)$/.exec(String(number).replace(/\s+/g, ''));
+  if (!m) throw new Error('Enter coefficients such as 1+2i+3j+4k or 1+2e_1+3e_2.');
   const [, sign, whole, dec = ''] = m;
   const badges = Object.entries(RULES).filter(([, rule]) => rule.earns(whole, dec)).map(([id]) => (sign ? 'NEG_' + id : id));
   return { number, ep: 1000 * (1 + badges.length) ** 3, badges, trashestPenalty: 0 };
@@ -278,14 +307,104 @@ test('a rule that does not earn the badge leaves the jar full, with no guess', a
   assert.deepEqual([far.ok, far.reason, far.after], [true, '', null], 'three swaps away is more than the game tries');
 });
 
-test('a guessed rule is marked as a guess', async () => {
-  const reply = await afterOf('7.14159', 'DIGIT_THREE');
-  assert.deepEqual([reply.after.number, reply.rule.sure], ['3.14159', false]);
+test('a guessed rule is marked as a guess, while confirmed digit rules are marked sure', async () => {
+  const guess = await afterOf('1234', 'HOMOGENEOUS');
+  assert.deepEqual([guess.after.number, guess.rule.sure], ['1111', false]);
+  const confirmed = await afterOf('7.14159', 'DIGIT_THREE');
+  assert.deepEqual([confirmed.after.number, confirmed.rule.sure], ['3.14159', true]);
+  assert.equal((await afterOf('-7.14159', 'DIGIT_THREE')).after, null, 'DIGIT_* says (not below zero) and does not rewrite negative numbers');
+  assert.equal((await afterOf('-7.14159', 'DIGIT_THREE', true)).after.number, '-3.14159', 'NEG_DIGIT_* keeps the minus sign');
 });
 
-test('a complex or quaternion number is rewritten in its first number; the imaginary part stays', async () => {
+test('real jar mechanics from /api/items/jars rewrite digits, sequences and decimals accurately', async () => {
+  assert.equal((await afterOf('123456', 'BOOKENDS')).after.number, '123412');
+  assert.equal((await afterOf('123456', 'MIRROR_BOOKENDS')).after.number, '123421');
+  assert.equal((await afterOf('123456', 'RHYME')).after.number, '123434');
+  assert.equal((await afterOf('552199', 'TRIPS')).after.number, '562155', 'other copies of the first digit go up 1');
+  assert.equal((await afterOf('5836', 'SLOPES')).after.number, '5533');
+  assert.equal((await afterOf('5382', 'STEPS')).after.number, '5588');
+  assert.equal((await afterOf('1273', 'HIGH_ROLLER')).after.number, '5575');
+  assert.equal((await afterOf('281', 'TURTLE')).after.number, '232');
+  assert.equal((await afterOf('9876', 'FEATHER')).after.number, '9000');
+  assert.equal((await afterOf('1234', 'HEAVY')).after.number, '999999');
+  assert.equal((await afterOf('123', 'COLOSSAL')).after.number, '1111123');
+  assert.equal((await afterOf('-123', 'COLOSSAL')).after, null, 'COLOSSAL is not below zero');
+  assert.equal((await afterOf('25219', 'SELF_RUN_2_5')).after.number, '35322');
+  assert.equal((await afterOf('14000', 'SIGNED_DERANGEMENT')).after.number, '14833');
+  assert.equal((await afterOf('123.4567', 'DEC_AT_2_VORTROX_EXACT')).after.number, '123.92');
+  assert.equal((await afterOf('123.4567', 'DECIMAL_PLACES_1')).after.number, '123.4');
+  assert.equal((await afterOf('14', 'PRIME')).after.number, '17');
+  assert.equal((await afterOf('-14', 'PRIME')).after, null, 'PRIME is not below zero');
+});
+
+test('owned imaginary jars with soul replacement replace the imaginary part when parts match', async () => {
+  const analyseSoul = number => {
+    const clean = String(number).replace(/\s+/g, '');
+    const badges = clean.endsWith('+145i+8j+1k') ? ['HCOMPLEX_2_3_IMAGINARY_BASE_1_LOW_BALL'] : [];
+    return { number, ep: 1000 + badges.length * 9000, badges, trashestPenalty: 0 };
+  };
+  const extra = {
+    z: {
+      resolveBadge: id => (id === 'HCOMPLEX_2_3_IMAGINARY_BASE_1_LOW_BALL'
+        ? { id, label: 'Quaternion k · Low Ball · 1', emoji: '🔷', ep: 9000 }
+        : null),
+      fixedBadgeIds: () => ['HCOMPLEX_2_3_IMAGINARY_BASE_1_LOW_BALL'],
+    },
+  };
+  const world = page({ analyse: analyseSoul, extra });
+  jars({
+    full: [{
+      id: 'q1',
+      badge: { id: 'HCOMPLEX_2_3_IMAGINARY_BASE_1_LOW_BALL' },
+      steps: ["Replaces its imaginary part with the soul's, 145i+8j+1k."],
+    }],
+  });
+  const quat = await world.best({ number: '573951.678+4i+5j+0k', owned: true });
+  assert.equal(quat.rows[0].number, '573951.678+145i+8j+1k');
+  assert.equal(quat.rows[0].badges[0].guess, false);
+  // An octonion has different imaginary parts than a quaternion soul, so it must not apply.
+  const oct = await world.best({ number: '573951+2e_1+3e_2+4e_3+5e_4+6e_5+7e_6+8e_7', owned: true });
+  assert.equal(oct.rows.length, 0);
+});
+
+test('a complex, quaternion, octonion or higher number is rewritten in its first number; the imaginary part stays', async () => {
   assert.equal((await afterOf('573951+4i', 'DOUBLE_NINE')).after.number, '573999+4i');
   assert.equal((await afterOf('573951.678+4i+5j+0k', 'MEANING')).after.number, '573942.678+4i+5j+0k');
+  const octonion = '573951.678+2e_1+3e_2+4e_3+5e_4+6e_5+7e_6+8e_7';
+  assert.equal((await afterOf(octonion, 'DOUBLE_NINE')).after.number, '573999.678+2e_1+3e_2+4e_3+5e_4+6e_5+7e_6+8e_7');
+  const sedenion = '573951+1e_1+2e_2-3e_15';
+  assert.equal((await afterOf(sedenion, 'MEANING')).after.number, '573942+1e_1+2e_2-3e_15');
+  const bestOct = await ruleWorld().best({ number: octonion, leaveOut: {} });
+  assert.equal(bestOct.ok, true);
+  assert.ok(bestOct.rows.some(row => row.number === '573999.678+2e_1+3e_2+4e_3+5e_4+6e_5+7e_6+8e_7'));
+});
+
+test('an imaginary jar on an octonion or sedenion rewrites the targeted e_k part', async () => {
+  const analyseHyper = number => {
+    const clean = String(number).replace(/\s+/g, '');
+    const badges = [];
+    if (/(?:^|[+\-])99e_6(?=[+\-]|$)/.test(clean)) badges.push('HCOMPLEX_3_6_IMAGINARY_X');
+    if (/(?:^|[+\-])42e_15(?=[+\-]|$)/.test(clean)) badges.push('HCOMPLEX_4_15_IMAGINARY_X');
+    return { number, ep: 1000 + badges.length * 5000, badges, trashestPenalty: 0 };
+  };
+  const extra = {
+    z: {
+      resolveBadge: id => ({
+        HCOMPLEX_3_6_IMAGINARY_X: { id: 'HCOMPLEX_3_6_IMAGINARY_X', label: 'Octonion e_6 · Imaginary X', emoji: '🔷', ep: 5000 },
+        HCOMPLEX_4_15_IMAGINARY_X: { id: 'HCOMPLEX_4_15_IMAGINARY_X', label: 'Sedenion e_15 · Imaginary X', emoji: '🔷', ep: 5000 },
+      }[id] ?? null),
+      fixedBadgeIds: () => ['HCOMPLEX_3_6_IMAGINARY_X', 'HCOMPLEX_4_15_IMAGINARY_X'],
+    },
+  };
+  const world = page({ analyse: analyseHyper, extra });
+  const octHit = await world.jar('12+2e_1+3e_2+4e_3+5e_4+6e_5+98e_6+8e_7', 'HCOMPLEX_3_6_IMAGINARY_X');
+  assert.equal(octHit.after.number, '12+2e_1+3e_2+4e_3+5e_4+6e_5+99e_6+8e_7');
+  const sedHit = await world.jar('12+2e_1+41e_15', 'HCOMPLEX_4_15_IMAGINARY_X');
+  assert.equal(sedHit.after.number, '12+2e_1+42e_15');
+  // Best jar with owned imaginary octonion/sedenion jar finds it too.
+  jars({ full: [{ id: 'j1', badge: { id: 'HCOMPLEX_3_6_IMAGINARY_X' }, steps: [] }] });
+  const ownedBest = await world.best({ number: '12+2e_1+3e_2+4e_3+5e_4+6e_5+98e_6+8e_7', owned: true });
+  assert.equal(ownedBest.rows[0].number, '12+2e_1+3e_2+4e_3+5e_4+6e_5+99e_6+8e_7');
 });
 
 test('the best jars list the numbers jars would make, best first, with the badges that make each', async () => {
@@ -297,8 +416,10 @@ test('the best jars list the numbers jars would make, best first, with the badge
   const nine = best.rows.find(row => row.number === '573999.678');
   assert.deepEqual(nine.badges.map(badge => badge.id), ['DOUBLE_NINE']);
   assert.equal(nine.badges[0].guess, false, 'its rule was seen on a real jar');
-  const guessed = await ruleWorld().best({ number: '7.14159', leaveOut: {} });
-  assert.equal(guessed.rows.find(row => row.number === '3.14159').badges.find(badge => badge.id === 'DIGIT_THREE').guess, true);
+  const confirmed = await ruleWorld().best({ number: '7.14159', leaveOut: {} });
+  assert.equal(confirmed.rows.find(row => row.number === '3.14159').badges.find(badge => badge.id === 'DIGIT_THREE').guess, false);
+  const guessed = await ruleWorld().best({ number: '1234', leaveOut: {} });
+  assert.equal(guessed.rows.find(row => row.number === '1111').badges.find(badge => badge.id === 'HOMOGENEOUS').guess, true);
 });
 
 test('constants, two-number badges, across the point and set places can be left out of the best jars', async () => {

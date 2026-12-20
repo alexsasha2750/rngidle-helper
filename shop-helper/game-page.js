@@ -227,6 +227,21 @@ export async function jarInPage(op, input = {}) {
     const { analyseNumber } = await import(new URL(chunk, entryUrl).href);
     if (typeof analyseNumber !== 'function') return fail(unreadable);
 
+    const SUB_DIGITS = '₀₁₂₃₄₅₆₇₈₉';
+    const unitIndex = unit => {
+      if (unit === 'i') return 1;
+      if (unit === 'j') return 2;
+      if (unit === 'k') return 3;
+      if (unit.startsWith('e_')) return Number(unit.slice(2));
+      if (unit.startsWith('e')) {
+        let digits = '';
+        for (const ch of unit.slice(1)) { const d = SUB_DIGITS.indexOf(ch); if (d < 0) return 0; digits += d; }
+        return Number(digits);
+      }
+      return 0;
+    };
+    const IMAG_RE = /(?:^|[+\-−]|\d)(?:[ijk]|e_[1-9]\d*|e[₁-₉][₀-₉]*)(?=[+\-−]|$)|[ijk]\d/;
+    const HYPER_RE = /(?:^|[+\-−]|\d)(?:[jk]|e_[1-9]\d*|e[₁-₉][₀-₉]*)(?=[+\-−]|$)|[jk]\d/;
     const subjectOf = number => {
       const analysis = analyseNumber(number);
       const shown = String(analysis?.number ?? number);
@@ -238,8 +253,8 @@ export async function jarInPage(op, input = {}) {
         kind: {
           decimal: /\d\.\d/.test(text),
           negative: /^[-−]/.test(text),
-          imaginary: /\d[ijk]|[ijk]$|[ijk]\d/.test(text) && !/^(NaN|∅)$/.test(text),
-          hyper: /\d[jk]|[jk]$|[jk]\d/.test(text),
+          imaginary: IMAG_RE.test(text) && !/^(NaN|∅)$/.test(text),
+          hyper: HYPER_RE.test(text) && !/^(NaN|∅)$/.test(text),
         },
       };
     };
@@ -252,7 +267,7 @@ export async function jarInPage(op, input = {}) {
       if (isDecimalBadge(badge) && !s.kind.decimal) return 'needsDecimal';
       if (isNegativeBadge(badge) && !s.kind.negative) return 'needsNegative';
       if (isImaginaryBadge(badge) && !s.kind.imaginary) return 'needsImaginary';
-      if (badge.id.startsWith('HCOMPLEX_') && !s.kind.hyper) return 'needsHyper';
+      if (/^(?:NEG_)?HCOMPLEX_/.test(badge.id) && !s.kind.hyper) return 'needsHyper';
       return '';
     };
 
@@ -269,34 +284,65 @@ export async function jarInPage(op, input = {}) {
     const PLAIN_TAIL = ', keeping decimals and imaginary part (not below zero).';
     const ORDINAL = { first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9 };
     const COUNT_WORD = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9 };
+    const DIGIT_PLURAL = { zeros: '0', ones: '1', twos: '2', threes: '3', fours: '4', fives: '5', sixes: '6', sevens: '7', eights: '8', nines: '9' };
+    const DIGIT_PLURAL_NAME = ['zeros', 'ones', 'twos', 'threes', 'fours', 'fives', 'sixes', 'sevens', 'eights', 'nines'];
     const nearestOf = (name, signed) => `Becomes the nearest ${name}${signed ? SIGNED_TAIL : PLAIN_TAIL}`;
-    const nextOf = name => `Counts up to the next ${name}${SIGNED_TAIL}`;
+    const nextOf = (name, signed = true) => `Counts up to the next ${name}${signed ? SIGNED_TAIL : PLAIN_TAIL}`;
     // Rules seen on real jars, by the badge's own id (its NEG_ and decimal versions follow from these).
     const KNOWN = {
       SCRAMBLE: GENERIC, SPY: GENERIC, AUTOMORPHIC_MAGNITUDE: GENERIC,
+      NEGAFIBONACCI: GENERIC, NEGALUCAS: GENERIC, NARCISSISTIC_MAGNITUDE: GENERIC,
+      POWER_OF_MINUS_TWO: GENERIC, POWER_OF_MINUS_THREE: GENERIC,
+      EVEN_SPACING: GENERIC, EVEN_SPACING_ABS: GENERIC, HYPER_FOUR: GENERIC,
+      IDEA_SQUARENESS_4: GENERIC, ZERO_CROSSING: GENERIC,
       TWIN_PRIME_MAGNITUDE: nextOf('twin prime'),
       PRIME_DIGIT_SUM_MAGNITUDE: nextOf('number whose digits add up to a prime'),
       PALINDROMIC_PRIME_MAGNITUDE: nextOf('prime palindrome'),
       SOPHIE_GERMAIN_MAGNITUDE: nextOf('Sophie Germain prime'),
       PERNICIOUS_MAGNITUDE: nextOf('number with a prime count of 1s in binary'),
+      HAPPY_MAGNITUDE: nextOf('happy number'),
+      HAPPY_PRIME_MAGNITUDE: nextOf('happy prime'),
+      PRIME: nextOf('prime number', false),
+      HARSHAD: nextOf('number divisible by its digit sum', false),
       SIGNED_CATALAN: nearestOf('catalan number', true), SIGNED_PELL: nearestOf('pell number', true),
       SIGNED_MERSENNE: nearestOf('mersenne number', true), SIGNED_PRIMORIAL: nearestOf('primorial number', true),
-      SIGNED_BELL: nearestOf('bell number', true), NEGATIVE_REPUNIT: nearestOf('number made only of 1s', true),
+      SIGNED_BELL: nearestOf('bell number', true), SIGNED_DERANGEMENT: nearestOf('derangement number', true),
+      SIGNED_FERMAT: nearestOf('fermat number', true), SIGNED_HEXAGONAL: nearestOf('hexagonal number', true),
+      SIGNED_PENTAGONAL: nearestOf('pentagonal number', true), SIGNED_TETRAHEDRAL: nearestOf('tetrahedral number', true),
+      NEGATIVE_REPUNIT: nearestOf('number made only of 1s', true), NEGATIVE_SQUARE: nearestOf('square number', true),
       SQUARE: nearestOf('square number'), CUBE: nearestOf('cube'), FIBONACCI: nearestOf('Fibonacci number'),
+      FACTORIAL: nearestOf('factorial'),
+      PRONIC: nearestOf('product of two numbers in a row (like 6 = 2×3)'),
       POWER_OF_TWO: nearestOf('power of 2'), POWER_OF_TEN: nearestOf('power of 10'),
       HYPER_EXPONENT: nearestOf('perfect power (like 81 = 3⁴)'),
       ONE_DIGIT: 'Keeps only the first digit before the point.',
       HETEROGENEOUS: 'Turns each repeated digit before the point into the smallest digit not used yet.',
       DOUBLE_NINE: 'Writes 2 nines over the last 2 digits before the point (adds digits if shorter).',
       MEANING: 'Writes 42 over the last 2 digits before the point (adds digits if shorter).',
+      SIXTY_SEVEN: 'Writes 67 over the last 2 digits before the point (adds digits if shorter).',
       PI_CONTAINS_3: 'Writes 314 over the last 3 digits before the point (adds digits if shorter).',
+      CLEAN: 'Writes a 0 over the last digit before the point.',
       SEMI_CLEAN: 'Writes a 5 over the last digit before the point.',
+      LUCKY_7: 'Writes a 7 over the last digit before the point.',
+      VORTROX_EXACT: 'Becomes exactly 92, keeping decimals and imaginary part.',
       PAIR: 'Copies the first digit before the point onto the last (adds random digits if shorter).',
+      EQUILIBRIUM: 'Copies the first digit before the point onto the last (adds random digits if shorter).',
+      BOOKENDS: 'Copies the first 2 digits before the point onto the last 2 (adds random digits if shorter).',
+      MIRROR_BOOKENDS: 'Copies the first 2 digits before the point onto the last 2, in reverse (adds random digits if shorter).',
+      RHYME: 'Copies the 2 digits before the point before the last 2 onto them (adds random digits if shorter).',
+      TRIPS: 'Copies the first digit onto the last 2 digits before the point; its other copies go up 1 (adds random digits if shorter).',
+      QUADS: 'Copies the first digit onto the last 3 digits before the point; its other copies go up 1 (adds random digits if shorter).',
+      FIVE_OF_A_KIND: 'Copies the first digit onto the last 4 digits before the point; its other copies go up 1 (adds random digits if shorter).',
       CONTIGUOUS_PAIR: 'Copies the second-to-last digit before the point onto the last (adds random digits if shorter).',
+      CONTIGUOUS_TRIPS: 'Copies the third-to-last digit before the point onto the last 2 (adds random digits if shorter).',
+      CONTIGUOUS_QUADS: 'Copies the fourth-to-last digit before the point onto the last 3 (adds random digits if shorter).',
+      CONTIGUOUS_FIVES: 'Copies the fifth-to-last digit before the point onto the last 4 (adds random digits if shorter).',
       CONTIGUOUS_SIXES: 'Copies the sixth-to-last digit before the point onto the last 5 (adds random digits if shorter).',
       POCKET_MIRROR: 'Copies the 2 digits before the point before the last 2 onto them, in reverse (adds random digits if shorter).',
       PALINDROME: 'Mirrors the first half of its digits before the point onto the second half (adds random digits if shorter).',
+      NEGATIVE_PALINDROME: 'Mirrors the first half of its digits before the point onto the second half (adds random digits if shorter).',
       IDEA_BAZAAR_6: 'Changes each digit before the point to the nearest one that switches between prime (2, 3, 5, 7) and not (4, 6, 8, 9).',
+      DUALITY: 'Keeps 2 kinds of digit: later kinds become its first digit, or end repeats new digits (adds random digits if shorter).',
       TRINITY: 'Keeps 3 kinds of digit: later kinds become its first digit, or end repeats new digits (adds random digits if shorter).',
       QUARTET: 'Keeps 4 kinds of digit: later kinds become its first digit, or end repeats new digits (adds random digits if shorter).',
       GAP_ONE: 'Sets the last digit before the point to the first plus 1 (minus 1 after a 9) (adds random digits if shorter).',
@@ -304,60 +350,95 @@ export async function jarInPage(op, input = {}) {
       SEQUENCE_4: 'Makes the last 3 digits before the point count up by 1 from the one before (down near 9) (adds random digits if shorter).',
       MINI_SCRAMBLE: 'Makes the last 2 digits before the point count up by 1 from the one before (down near 9) (adds random digits if shorter).',
       ASCENSION: 'Sorts its digits before the point from low to high, dropping repeats and a 0.',
+      MOUNTAIN: 'Sorts the first half of its digits before the point low to high and the rest high to low, with no equal neighbours.',
+      SLOPES: 'Lowers each digit before the point above the one before down to it.',
+      STEPS: 'Raises each digit before the point below the one before up to it.',
+      TURTLE: 'Moves each digit before the point more than 1 away from the one before to 1 away (adds random digits if shorter).',
       LOW_BALL: 'Lowers every digit before the point above 4 to 4.',
+      HIGH_ROLLER: 'Raises every digit before the point below 5 to 5.',
       BINARY_SOUL: 'Lowers every digit before the point above 1 to 1.',
       DIVISIBLE_BY_THREE: 'Rounds every digit before the point to the nearest 0, 3, 6 or 9 (never a leading 0).',
       STROBOGRAMMATIC: 'Makes its digits before the point read the same upside down by mirroring the first half (2/3 become 1, 4/5 become 6, 7 becomes 8).',
+      FEATHER: 'Turns digits before the point into 0 from the right until they add up to under 15.',
+      HEAVY: 'Turns digits before the point into 9 from the right until they add up to over 45 (adds 9s if shorter).',
+      COLOSSAL: 'Puts 1s in front of it until it is over 999,000 (not below zero).',
       DECIMAL_WHOLE: 'Turns every decimal into 0.',
-      SELF_COUNT_1_7: 'Turns each 1 into 2, then writes a 1 over the last digit before the point.',
+      DECIMAL_PLACES_1: 'Keeps only the first decimal.',
     };
+    const DIGIT_NAMES = ['ZERO', 'ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN', 'EIGHT', 'NINE'];
+    DIGIT_NAMES.forEach((word, d) => { KNOWN[`DIGIT_${word}`] = `Becomes exactly ${d}, keeping decimals and imaginary part (not below zero).`; });
     for (const word of ['SIX', 'THREE', 'TWO', 'FOUR', 'FIVE']) KNOWN[`${word}_DIGITS`] = `Keeps ${COUNT_WORD[word.toLowerCase()]} digits before the point: cuts the extra ones, or adds random digits if shorter.`;
     const POWER_WORDS = { FOURTH: 'fourth', FIFTH: 'fifth', SIXTH: 'sixth', SEVENTH: 'seventh', EIGHTH: 'eighth', NINTH: 'ninth', TENTH: 'tenth', ELEVENTH: 'eleventh', THIRTEENTH: 'thirteenth', SEVENTEENTH: 'seventeenth', NINETEENTH: 'nineteenth' };
     for (const [key, word] of Object.entries(POWER_WORDS)) KNOWN[`${key}_POWER`] = nearestOf(`${word} power`);
-    const CONFIRMED = new Set(Object.keys(KNOWN));
 
     const splitId = id => {
       const m = /^(NEG_)?(?:DEC_AT_(\d+)_|DEC_)?(.*)$/.exec(id);
       return { neg: !!m[1], at: m[2] ? Number(m[2]) : 0, decimal: /^(?:NEG_)?DEC_/.test(id), base: m[3] };
     };
-    const wordOf = badge => String(badge.label ?? '').replace(/ Magnitude$| Number$/i, '').replace(/^Decimal /, '').toLowerCase();
+    const wordOf = badge => String(badge.label ?? '').replace(/ Magnitude$| Number$/i, '').replace(/^(?:Negative |Decimal )+/i, '').toLowerCase();
     // The rule of one plain badge, in the game's wording: known from real jars, or worked out from its description.
-    const baseSentence = (base, badge) => {
+    const baseSentence = (base, badge, decimal = false) => {
       if (KNOWN[base]) return { text: KNOWN[base], sure: true };
-      if (/^DECIMAL_CROSS_/.test(base)) return { text: GENERIC, sure: true };
-      if (base === 'DUALITY') return { text: 'Keeps 2 kinds of digit: later kinds become its first digit, or end repeats new digits (adds random digits if shorter).', sure: false };
-      const run = /^CONTIGUOUS_(TRIPS|QUADS|FIVES)$/.exec(base);
-      if (run) { const n = { TRIPS: 3, QUADS: 4, FIVES: 5 }[run[1]]; const word = Object.keys(ORDINAL).find(key => ORDINAL[key] === n); return { text: `Copies the ${word}-to-last digit before the point onto the last ${n - 1} (adds random digits if shorter).`, sure: false }; }
+      if (/^DECIMAL_CROSS_|^PROC_(CONSEC|PAIRS)_/.test(base)) return { text: GENERIC, sure: true };
+      let m;
+      if ((m = /^SELF_(?:COUNT|RUN)_(\d)_(\d+)$/.exec(base))) {
+        const d = Number(m[1]);
+        const next = (d + 1) % 10;
+        const count = d === 0 ? 1 : d;
+        const tail = count === 1
+          ? `writes a ${d} over the last digit before the point.`
+          : `writes ${count} ${DIGIT_PLURAL_NAME[d]} over the last ${count} digits before the point (adds digits if shorter).`;
+        return { text: `Turns each ${d} into ${next}, then ${tail}`, sure: true };
+      }
+      if ((m = /^DECIMAL_INTEGER_DIGITS_(\d+)$/.exec(base))) {
+        const n = Number(m[1]);
+        return { text: n === 1 ? KNOWN.ONE_DIGIT : `Keeps ${n} digits before the point: cuts the extra ones, or adds random digits if shorter.`, sure: true };
+      }
+      if ((m = /^DECIMAL_PLACES_(\d+)$/.exec(base))) {
+        const n = Number(m[1]);
+        return { text: n === 1 ? KNOWN.DECIMAL_PLACES_1 : `Keeps ${n} decimals: cuts the extra ones, or adds random digits if shorter.`, sure: true };
+      }
+      if ((m = /^PROC_DIGITS_(\d+)_\d+$/.exec(base))) {
+        if (decimal) return { text: GENERIC, sure: true };
+        const n = Number(m[1]);
+        return { text: n === 1 ? KNOWN.ONE_DIGIT : `Keeps ${n} digits before the point: cuts the extra ones, or adds random digits if shorter.`, sure: true };
+      }
       if (/^POLYGON_/.test(base)) return { text: nearestOf(`${wordOf(badge).replace(/ magnitude$/, '')} number`), sure: true };
       const description = String(get(base)?.description ?? badge.description ?? '');
-      let m;
       if ((m = /^Has exactly (one|two|three|four|five|six|seven|eight|nine) digits?\.$/.exec(description))) return { text: COUNT_WORD[m[1]] === 1 ? KNOWN.ONE_DIGIT : `Keeps ${COUNT_WORD[m[1]]} digits before the point: cuts the extra ones, or adds random digits if shorter.`, sure: false };
-      if (/^Ends in a zero\.$/.test(description)) return { text: 'Writes 0 over the last digit before the point.', sure: false };
+      if (/^Ends in a zero\.$/.test(description)) return { text: 'Writes a 0 over the last digit before the point.', sure: false };
       if ((m = /^Ends in (?:a |")?(\d+)"?\.$/.exec(description))) return { text: `Writes ${m[1]} over the last ${m[1].length} digits before the point (adds digits if shorter).`, sure: false };
       if ((m = /^Ends in (double|triple|four|five) zeros\.$/.exec(description))) { const n = { double: 2, triple: 3, four: 4, five: 5 }[m[1]]; return { text: `Writes ${'0'.repeat(n)} over the last ${n} digits before the point (adds digits if shorter).`, sure: false }; }
       if ((m = /^Contains "(\d+)"\.$/.exec(description))) return { text: `Writes ${m[1]} over the last ${m[1].length} digits before the point (adds digits if shorter).`, sure: false };
       if ((m = /^Contains exactly one "(\d)"\.$/.exec(description))) return { text: `Keeps one ${m[1]}: turns each extra ${m[1]} after the first into the next digit, or writes a ${m[1]} over the last digit if there is none.`, sure: false };
       if ((m = /^Exactly "(\d+)"\.$/.exec(description)) || (m = /^Exactly (\d+)[:.]/.exec(description))) return { text: `Becomes exactly ${m[1]}, keeping decimals and imaginary part.`, sure: false };
-      if ((m = /^The number (zero|one|two|three|four|five|six|seven|eight|nine)\.$/.exec(description))) return { text: `Becomes exactly ${['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'].indexOf(m[1])}, keeping decimals and imaginary part.`, sure: false };
+      if ((m = /^The number (zero|one|two|three|four|five|six|seven|eight|nine)\.$/.exec(description))) return { text: `Becomes exactly ${['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'].indexOf(m[1])}, keeping decimals and imaginary part (not below zero).`, sure: false };
       if (/^HOMOGENEOUS$/.test(base)) return { text: 'Turns every digit before the point into its first digit.', sure: false };
-      if (/^(PRIME|EMIRP_MAGNITUDE|SAFE_PRIME_MAGNITUDE|HAPPY_MAGNITUDE|HAPPY_PRIME_MAGNITUDE)$/.test(base)) return { text: nextOf(`${wordOf(badge)} number`), sure: false };
-      if (/^(SIGNED_|.*_POWER$|FACTORIAL$|PRONIC$|PERFECT_NUMBER$|OUROBOROS$|HYPER_)/.test(base)) return { text: nearestOf(`${wordOf(badge)} number`, /^SIGNED_/.test(base)), sure: false };
+      if (/^(EMIRP_MAGNITUDE|SAFE_PRIME_MAGNITUDE)$/.test(base)) return { text: nextOf(`${wordOf(badge)} number`), sure: false };
+      if (/^(SIGNED_|.*_POWER$|PERFECT_NUMBER$|OUROBOROS$|HYPER_)/.test(base)) return { text: nearestOf(`${wordOf(badge)} number`, /^SIGNED_/.test(base)), sure: false };
       return { text: GENERIC, sure: false };
     };
     const decimalClause = text => text
+      .replace(/^Becomes exactly (\d+), keeping decimals and imaginary part(?: \(not below zero\))?\.$/, (_, v, _o, src) => `turns its decimals into ${v}${src.includes('(not below zero)') ? ' (not below zero)' : ''}.`)
       .replace(/^Becomes the nearest (.+?), keeping any minus sign, decimals and imaginary part\.$/, 'turns its decimals into the nearest $1.')
       .replace(/^Becomes the nearest (.+?), keeping decimals and imaginary part \(not below zero\)\.$/, 'turns its decimals into the nearest $1 (not below zero).')
+      .replace(/^Counts up to the next (.+?), keeping any minus sign, decimals and imaginary part\.$/, 'counts its decimals up to the next $1.')
+      .replace(/^Counts up to the next (.+?), keeping decimals and imaginary part \(not below zero\)\.$/, 'counts its decimals up to the next $1 (not below zero).')
       .replace(/digits before the point/g, 'decimals').replace(/digit before the point/g, 'decimal')
-      .replace(/^Turns each repeated digit/, 'Turns each repeated decimal').replace(/^Lowers every digit/, 'Lowers every decimal').replace(/^Rounds every digit/, 'Rounds every decimal')
+      .replace(/^Turns each repeated digit/, 'Turns each repeated decimal').replace(/^Lowers every digit/, 'Lowers every decimal').replace(/^Raises every digit/, 'Raises every decimal').replace(/^Rounds every digit/, 'Rounds every decimal')
       .replace(/^./, c => c.toLowerCase());
     // The sentence the game shows on a jar of this badge.
     const sentenceFor = badge => {
       const { neg, at, decimal, base } = splitId(badge.id);
-      const { text, sure } = baseSentence(base, badge);
+      const { text, sure } = baseSentence(base, badge, decimal);
       if (text === GENERIC) return { text, sure };
       let sentence = text;
-      if (neg && sentence.endsWith(PLAIN_TAIL)) sentence = sentence.slice(0, -PLAIN_TAIL.length) + SIGNED_TAIL;
-      if (/^Turns every decimal into 0\./.test(sentence)) return { text: sentence, sure };
+      if (neg && /^Becomes exactly \d+, keeping decimals and imaginary part \(not below zero\)\.$/.test(sentence)) {
+        sentence = sentence.replace(' (not below zero).', ' and any minus sign.');
+      } else if (neg && sentence.endsWith(PLAIN_TAIL)) {
+        sentence = sentence.slice(0, -PLAIN_TAIL.length) + SIGNED_TAIL;
+      }
+      if (/^(?:Turns every decimal into 0|Keeps only the first decimal|Keeps \d+ decimals:)/.test(sentence)) return { text: sentence, sure };
       if (decimal) {
         const clause = decimalClause(sentence);
         sentence = at ? `With ${at} decimals (cuts extras or adds random digits), ${clause}` : `With at most 2 decimals (cuts extras), ${clause}`;
@@ -390,19 +471,38 @@ export async function jarInPage(op, input = {}) {
     };
     const splitTarget = (shown, part) => {
       const text = shown.replace(/\s+/g, '');
-      const m = /^([-−+]?\d+(?:\.\d+)?)?((?:[+\-−]?\d+(?:\.\d+)?[ijk])+)$/.exec(text);
+      const m = /^([-−+]?\d+(?:\.\d+)?)?((?:[+\-−]?(?:\d+(?:\.\d+)?)?(?:[ijk]|e_[1-9]\d*|e[₁-₉][₀-₉]*))+)$/.exec(text);
       if (!m) return { base: text, prefix: '', suffix: '' };
       const real = m[1] ?? '';
       const tail = m[2];
-      if (part >= 1 && part <= 3) {
-        const letter = 'ijk'[part - 1];
-        for (const term of tail.matchAll(/([+\-−]?)(\d+(?:\.\d+)?)([ijk])/g)) {
-          if (term[3] !== letter) continue;
+      if (part >= 1) {
+        for (const term of tail.matchAll(/([+\-−]?)(\d+(?:\.\d+)?)?([ijk]|e_[1-9]\d*|e[₁-₉][₀-₉]*)/g)) {
+          if (unitIndex(term[3]) !== part) continue;
+          const coeff = term[2] ?? '';
           const start = real.length + term.index + term[1].length;
-          return { base: term[2], prefix: text.slice(0, start), suffix: text.slice(start + term[2].length) };
+          return { base: coeff || '1', prefix: text.slice(0, start), suffix: text.slice(start + coeff.length) };
         }
+        return { base: '', prefix: '', suffix: '' };
       }
       return real ? { base: real, prefix: '', suffix: tail } : { base: '0', prefix: '', suffix: /^[+\-−]/.test(tail) ? tail : '+' + tail };
+    };
+    const partsOf = shown => {
+      const text = shown.replace(/\s+/g, '');
+      const m = /^([-−+]?\d+(?:\.\d+)?)?((?:[+\-−]?(?:\d+(?:\.\d+)?)?(?:[ijk]|e_[1-9]\d*|e[₁-₉][₀-₉]*))+)$/.exec(text);
+      if (!m) return { parts: [], level: 0 };
+      const parts = [];
+      let usesE = false;
+      let max = 0;
+      for (const term of m[2].matchAll(/([+\-−]?)(\d+(?:\.\d+)?)?([ijk]|e_[1-9]\d*|e[₁-₉][₀-₉]*)/g)) {
+        const idx = unitIndex(term[3]);
+        if (idx >= 1) {
+          if (!parts.includes(idx)) parts.push(idx);
+          if (idx > max) max = idx;
+          if (term[3].startsWith('e')) usesE = true;
+        }
+      }
+      const level = usesE ? Math.max(3, Math.ceil(Math.log2(max + 1))) : (max >= 2 ? 2 : max === 1 ? 1 : 0);
+      return { parts, level };
     };
 
     // ----- rules that rewrite digits -----
@@ -422,9 +522,23 @@ export async function jarInPage(op, input = {}) {
     const DIGIT_RULES = [
       [/^Keeps only the first digit before the point\.$/, () => w => w.slice(0, 1)],
       [/^Keeps (\d+) digits before the point: cuts the extra ones, or adds random digits if shorter\.$/, m => w => (w.length >= +m[1] ? w.slice(0, +m[1]) : w + randomDigits(+m[1] - w.length))],
-      [/^Writes (\d+) nines over the last (\d+) digits before the point/, m => w => lastDigits(w, +m[2], '9'.repeat(+m[1]))],
+      [/^Writes (\d+) (zeros|ones|twos|threes|fours|fives|sixes|sevens|eights|nines) over the last (\d+) digits before the point/, m => w => lastDigits(w, +m[3], DIGIT_PLURAL[m[2]].repeat(+m[1]))],
       [/^Writes an? (\d) over the last digit before the point\./, m => w => lastDigits(w, 1, m[1])],
       [/^Writes (\d+) over the last (\d+) digits before the point/, m => w => lastDigits(w, +m[2], m[1])],
+      [/^Copies the first digit onto the last (\d+) digits before the point; its other copies go up 1/, m => w => {
+        const k = +m[1];
+        const x = w.length > k ? w : w + randomDigits(k + 1 - w.length);
+        const first = x[0];
+        const bumped = String((Number(first) + 1) % 10);
+        const mid = [...x.slice(1, x.length - k)].map(ch => (ch === first ? bumped : ch)).join('');
+        return first + mid + first.repeat(k);
+      }],
+      [/^Copies the first (\d+) digits before the point onto the last (\d+)(, in reverse)?/, m => w => {
+        const a = +m[1], b = +m[2];
+        const x = w.length >= a + b ? w : w + randomDigits(a + b - w.length);
+        const piece = m[3] ? [...x.slice(0, a)].reverse().join('') : x.slice(0, a);
+        return x.slice(0, x.length - b) + piece.slice(0, b);
+      }],
       [/^Copies the first digit before the point onto the last(?: (\d+))? /, m => w => {
         const k = m[1] ? +m[1] : 1;
         const x = w.length > k ? w : w + randomDigits(k + 1 - w.length);
@@ -436,10 +550,11 @@ export async function jarInPage(op, input = {}) {
         const x = w.length >= n ? w : randomDigits(n - w.length) + w;
         return x.slice(0, x.length - k) + x[x.length - n].repeat(k);
       }],
-      [/^Copies the (\d+) digits before the point before the last (\d+) onto them, in reverse/, m => w => {
+      [/^Copies the (\d+) digits before the point before the last (\d+) onto them(, in reverse)?/, m => w => {
         const a = +m[1], b = +m[2];
         const x = w.length >= a + b ? w : randomDigits(a + b - w.length) + w;
-        return x.slice(0, x.length - b) + [...x.slice(x.length - b - a, x.length - b)].reverse().join('').slice(0, b);
+        const seg = x.slice(x.length - b - a, x.length - b);
+        return x.slice(0, x.length - b) + (m[3] ? [...seg].reverse().join('') : seg).slice(0, b);
       }],
       [/^Mirrors the first half of its digits before the point onto the second half/, () => w => {
         if (w.length < 2) return w;
@@ -489,7 +604,72 @@ export async function jarInPage(op, input = {}) {
         return x.slice(0, x.length - n) + tail;
       }],
       [/^Sorts its digits before the point from low to high, dropping repeats and a 0\./, () => w => [...new Set(w)].filter(d => d !== '0').sort().join('') || '1'],
+      [/^Sorts the first half of its digits before the point low to high and the rest high to low, with no equal neighbours\./, () => w => {
+        if (w.length < 3) return w;
+        const mid = Math.ceil(w.length / 2);
+        const left = [...w.slice(0, mid)].map(Number).sort((a, b) => a - b);
+        const right = [...w.slice(mid)].map(Number).sort((a, b) => b - a);
+        if (left[0] === 0) left[0] = 1;
+        for (let i = 1; i < left.length; i++) if (left[i] <= left[i - 1]) left[i] = Math.min(9, left[i - 1] + 1);
+        if (right.length && right[0] >= left[left.length - 1]) left[left.length - 1] = Math.min(9, right[0] + 1);
+        let prev = left[left.length - 1];
+        for (let i = 0; i < right.length; i++) {
+          if (right[i] >= prev) right[i] = Math.max(0, prev - 1);
+          prev = right[i];
+        }
+        return left.join('') + right.join('');
+      }],
+      [/^Lowers each digit before the point above the one before down to it\./, () => w => {
+        let prev = 9;
+        return [...w].map((ch, i) => { const d = Number(ch); prev = i === 0 ? d : Math.min(d, prev); return String(prev); }).join('');
+      }],
+      [/^Raises each digit before the point below the one before up to it\./, () => w => {
+        let prev = 0;
+        return [...w].map((ch, i) => { const d = Number(ch); prev = i === 0 ? d : Math.max(d, prev); return String(prev); }).join('');
+      }],
+      [/^Moves each digit before the point more than 1 away from the one before to 1 away/, () => w => {
+        const x = w.length >= 2 ? w : w + randomDigits(2 - w.length);
+        let prev = Number(x[0]);
+        return x[0] + [...x.slice(1)].map(ch => {
+          const d = Number(ch);
+          prev = d > prev + 1 ? prev + 1 : d < prev - 1 ? prev - 1 : d;
+          return String(prev);
+        }).join('');
+      }],
       [/^Lowers every digit before the point above (\d) to \1\./, m => w => [...w].map(ch => (Number(ch) > +m[1] ? m[1] : ch)).join('')],
+      [/^Raises every digit before the point below (\d) to \1\./, m => w => [...w].map(ch => (Number(ch) < +m[1] ? m[1] : ch)).join('')],
+      [/^Puts (\d)s in front of it until it is over ([\d,]+)/, m => w => {
+        const limit = BigInt(m[2].replaceAll(',', ''));
+        let x = w;
+        while (BigInt(x) <= limit && x.length < 40) x = m[1] + x;
+        return x;
+      }],
+      [/^Turns digits before the point into 0 from the right until they add up to under (\d+)\./, m => w => {
+        const limit = +m[1];
+        const digits = [...w];
+        let sum = digits.reduce((s, ch) => s + Number(ch), 0);
+        for (let i = digits.length - 1; i >= 0 && sum >= limit; i--) {
+          if (i === 0 && digits.length > 1) {
+            const drop = Math.min(Number(digits[0]) - 1, sum - limit + 1);
+            if (drop > 0) { digits[0] = String(Number(digits[0]) - drop); sum -= drop; }
+          } else {
+            sum -= Number(digits[i]);
+            digits[i] = '0';
+          }
+        }
+        return digits.join('');
+      }],
+      [/^Turns digits before the point into 9 from the right until they add up to over (\d+)/, m => w => {
+        const limit = +m[1];
+        const digits = [...w];
+        let sum = digits.reduce((s, ch) => s + Number(ch), 0);
+        for (let i = digits.length - 1; i >= 0 && sum <= limit; i--) {
+          sum += 9 - Number(digits[i]);
+          digits[i] = '9';
+        }
+        while (sum <= limit && digits.length < 40) { digits.push('9'); sum += 9; }
+        return digits.join('');
+      }],
       [/^Rounds every digit before the point to the nearest 0, 3, 6 or 9 \(never a leading 0\)\./, () => w => [...w].map((ch, i) => { const d = nearestIn(Number(ch), [0, 3, 6, 9]); return String(i === 0 && d === 0 && w.length > 1 ? 3 : d); }).join('')],
       [/^Changes each digit before the point to the nearest one that switches between prime/, () => w => {
         let prevPrime = null;
@@ -512,7 +692,13 @@ export async function jarInPage(op, input = {}) {
         return first.join('') + middle.join('') + [...first].reverse().map(ch => flip[ch]).join('');
       }],
       [/^Turns every decimal into 0\./, () => w => '0'.repeat(w.length)],
-      [/^Turns each (\d) into (\d), then writes an? (\d) over the last digit before the point\./, m => w => lastDigits([...w].map(ch => (ch === m[1] ? m[2] : ch)).join(''), 1, m[3])],
+      [/^Turns each (\d) into (\d), then writes (?:an? (\d)|(\d+) (zeros|ones|twos|threes|fours|fives|sixes|sevens|eights|nines)) over the last(?: (\d+))? digits?(?: before the point)?/, m => w => {
+        const replaced = [...w].map(ch => (ch === m[1] ? m[2] : ch)).join('');
+        const count = m[4] ? +m[4] : 1;
+        const digit = m[3] ?? DIGIT_PLURAL[m[5]];
+        const over = m[6] ? +m[6] : count;
+        return lastDigits(replaced, over, digit.repeat(count));
+      }],
       [/^Turns every digit before the point into its first digit\./, () => w => w[0].repeat(w.length)],
       [/^Keeps one (\d): turns each extra \1 after the first into the next digit, or writes a \1 over the last digit if there is none\./, m => w => {
         let seen = false;
@@ -524,21 +710,27 @@ export async function jarInPage(op, input = {}) {
     const compile = sentence => {
       let m;
       if (sentence === GENERIC) return { kind: 'generic' };
+      if ((m = /^Replaces its imaginary part with the soul's,\s*([^\s.]+)\.$/.exec(sentence))) return { kind: 'replaceImag', value: m[1] };
       if (/^Turns every decimal into 0\.$/.test(sentence)) return { kind: 'digits', fn: w => '0'.repeat(w.length), decimals: { atMost: true, n: Infinity }, writes: false };
+      if (/^Keeps only the first decimal\.$/.test(sentence)) return { kind: 'digits', fn: w => w.slice(0, 1), decimals: { atMost: true, n: Infinity }, writes: false };
+      if ((m = /^Keeps (\d+) decimals: cuts the extra ones, or adds random digits if shorter\.$/.exec(sentence))) return { kind: 'digits', fn: w => (w.length >= +m[1] ? w.slice(0, +m[1]) : w + randomDigits(+m[1] - w.length)), decimals: { atMost: true, n: Infinity }, writes: false };
       if ((m = /^Becomes the nearest (.+?), keeping (any minus sign, )?decimals and imaginary part(?: \(not below zero\))?\.$/.exec(sentence))) return { kind: 'nearest', signed: !!m[2] };
-      if (/^Counts up to the next .+, keeping any minus sign, decimals and imaginary part\.$/.test(sentence)) return { kind: 'next' };
-      if ((m = /^Becomes exactly (\d+), keeping decimals and imaginary part\.$/.exec(sentence))) return { kind: 'exact', value: m[1] };
+      if ((m = /^Counts up to the next .+, keeping (any minus sign, )?decimals and imaginary part(?: \(not below zero\))?\.$/.exec(sentence))) return { kind: 'next', signed: !!m[1] };
+      if ((m = /^Becomes exactly (\d+), keeping decimals and imaginary part(?: (and any minus sign|\(not below zero\)))?\.$/.exec(sentence))) return { kind: 'exact', value: m[1], signed: m[2] !== '(not below zero)' };
       let decimals = null;
       let clause = sentence;
       if ((m = /^With (at most )?(\d+) decimals \((?:cuts extras|cuts extras or adds random digits)\), (.+)$/.exec(sentence))) {
         decimals = { atMost: !!m[1], n: +m[2] };
         clause = m[3];
         if (/^turns its decimals into the nearest (.+?)(?: \(not below zero\))?\.$/.test(clause)) return { kind: 'nearestDecimals', decimals };
+        if (/^counts its decimals up to the next (.+?)(?: \(not below zero\))?\.$/.test(clause)) return { kind: 'nextDecimals', decimals };
+        if ((m = /^turns its decimals into (\d+)(?: \(not below zero\))?\.$/.exec(clause))) return { kind: 'exactDecimals', decimals, value: m[1] };
         clause = clause.replace(/\bdecimals\b/g, 'digits before the point').replace(/\bdecimal\b/g, 'digit before the point').replace(/^./, c => c.toUpperCase());
       }
+      const nonNegative = /\(not below zero\)\.$/.test(clause);
       for (const [pattern, make] of DIGIT_RULES) {
         const hit = pattern.exec(clause);
-        if (hit) return { kind: 'digits', fn: make(hit), decimals, writes: /^(Writes|Copies)\b/.test(clause) };
+        if (hit) return { kind: 'digits', fn: make(hit), decimals, nonNegative, writes: /^(Writes|Copies)\b/.test(clause) || /then writes\b/.test(clause) };
       }
       return null;
     };
@@ -571,6 +763,7 @@ export async function jarInPage(op, input = {}) {
       nearIn(function* () { for (let k = 1n; ; k++) yield 2n ** k - 1n; });
       nearIn(function* () { for (let k = 0n; k < 9n; k++) yield 2n ** (2n ** k) + 1n; }, 12);
       nearIn(function* () { let f = 1n; for (let k = 1n; ; k++) { f *= k; yield f; } });
+      nearIn(function* () { let a = 1n, b = 0n; yield 0n; yield 1n; for (let k = 2n; ; k++) { const c = (k - 1n) * (a + b); yield c; a = b; b = c; } }, 60);
       nearIn(function* () { for (let k = 1n; ; k++) yield (10n ** k - 1n) / 9n; });
       nearIn(function* () { for (let k = 1n; ; k++) yield k ** k; }, 60);
       for (const v of [6n, 28n, 496n, 8128n, 33550336n, 8589869056n, 137438691328n, 2305843008139952128n]) if (v >= w / 2n && v <= w * 2n + 10n) keep(v);
@@ -631,10 +824,28 @@ export async function jarInPage(op, input = {}) {
       }
       return found;
     };
+    const scanNextDecimals = async (target, want, decimals) => {
+      const found = new Map();
+      const p = parseNumber(target.base);
+      if (!p || !p.dec) return found;
+      let dec = p.dec.length > decimals.n ? p.dec.slice(0, decimals.n) : p.dec;
+      if (!decimals.atMost && dec.length < decimals.n) dec = dec.padEnd(decimals.n, '0');
+      const top = 10n ** BigInt(dec.length);
+      const D = BigInt(dec);
+      const started = Date.now();
+      for (let k = 1n; k <= 4000n && D + k < top; k++) {
+        const text = target.prefix + p.sign + p.whole + '.' + (D + k).toString().padStart(dec.length, '0') + target.suffix;
+        const r = evaluate(text);
+        if (r) for (const id of r.badges) if (want(id) && !found.has(id)) found.set(id, { number: r.number, ep: r.ep });
+        if (k % 100n === 0n) { await pause(); if (Date.now() - started > 2000) break; }
+      }
+      return found;
+    };
     // "Changes your number as little as possible": up to 180 small digit changes, the point and sign kept.
     const scanGeneric = async (target, want) => {
       const found = new Map();
       const base = target.base;
+      if (!parseNumber(base)) return found;
       const sign = /^[-−+]/.test(base) ? base[0] : '';
       const body = base.slice(sign.length);
       const spots = [...body].flatMap((ch, i) => (/\d/.test(ch) ? [i] : []));
@@ -667,16 +878,25 @@ export async function jarInPage(op, input = {}) {
       return found;
     };
 
+    const sameImaginaryParts = (a, b) => {
+      const left = partsOf(a);
+      const right = partsOf(b);
+      if (!left.parts.length || left.level !== right.level || left.parts.length !== right.parts.length) return false;
+      const set = new Set(left.parts);
+      return right.parts.every(idx => set.has(idx));
+    };
+
     // The result of one jar on one number, or null when the jar would stay full.
     const makeRewriter = (s, part) => {
       const target = splitTarget(s.shown, part);
       const p = parseNumber(target.base);
       const compose = (sign, whole, dec) => target.prefix + sign + whole + (dec ? '.' + dec : '') + target.suffix;
-      const shared = { nearest: null, nearestDec: new Map(), next: null, generic: null };
+      const shared = { nearest: null, nearestDec: new Map(), next: null, nextDec: new Map(), generic: null };
       const wantFrom = jobs => id => jobs.has(id);
       // Digit rules: a few random tries when the rule adds random digits.
       const runDigits = (rule, badge) => {
         if (!p) return null;
+        if (rule.nonNegative && p.sign !== '' && /^[-−]/.test(p.sign)) return null;
         const results = [];
         for (let attempt = 0; attempt < 6; attempt++) {
           seed = 7919 * (attempt + 1);
@@ -701,34 +921,65 @@ export async function jarInPage(op, input = {}) {
         return results[Math.floor(results.length / 2)];
       };
       const prepare = async (jobs) => {
-        // jobs: Map(badge id -> compiled rule), run each shared search once for the badges that need it.
-        const kinds = k => new Set([...jobs].filter(([, rule]) => rule.kind === k).map(([id]) => id));
+        // jobs: Map(jobKey -> { badgeId, rule }), run each shared search once for the badges that need it.
+        const entries = [...jobs.values()];
+        const kinds = k => new Set(entries.filter(e => e.rule.kind === k).map(e => e.badgeId));
         const nearest = kinds('nearest');
         if (nearest.size && !shared.nearest) shared.nearest = await scanNearest(target, wantFrom(nearest));
-        const nearestDec = [...jobs].filter(([, rule]) => rule.kind === 'nearestDecimals');
-        for (const limit of new Set(nearestDec.map(([, rule]) => (rule.decimals.atMost ? rule.decimals.n : rule.decimals.n)))) {
-          const ids = new Set(nearestDec.filter(([, rule]) => rule.decimals.n === limit).map(([id]) => id));
+        const nearestDec = entries.filter(e => e.rule.kind === 'nearestDecimals');
+        for (const limit of new Set(nearestDec.map(e => e.rule.decimals.n))) {
+          const ids = new Set(nearestDec.filter(e => e.rule.decimals.n === limit).map(e => e.badgeId));
           if (ids.size && !shared.nearestDec.has(limit)) shared.nearestDec.set(limit, await scanNearestDecimals(target, wantFrom(ids), limit));
         }
         const next = kinds('next');
         if (next.size && !shared.next) shared.next = await scanNext(target, wantFrom(next));
-        const generic = new Set([...jobs].filter(([, rule]) => rule.kind === 'generic' || !rule.writes).map(([id]) => id));
+        const nextDec = entries.filter(e => e.rule.kind === 'nextDecimals');
+        for (const key of new Set(nextDec.map(e => `${e.rule.decimals.atMost ? 'm' : 'e'}:${e.rule.decimals.n}`))) {
+          const sample = nextDec.find(e => `${e.rule.decimals.atMost ? 'm' : 'e'}:${e.rule.decimals.n}` === key);
+          const ids = new Set(nextDec.filter(e => `${e.rule.decimals.atMost ? 'm' : 'e'}:${e.rule.decimals.n}` === key).map(e => e.badgeId));
+          if (ids.size && !shared.nextDec.has(key)) shared.nextDec.set(key, await scanNextDecimals(target, wantFrom(ids), sample.rule.decimals));
+        }
+        const generic = new Set(entries.filter(e => e.rule.kind === 'generic' || (e.rule.kind !== 'replaceImag' && !e.rule.writes)).map(e => e.badgeId));
         if (generic.size && !shared.generic) shared.generic = await scanGeneric(target, wantFrom(generic));
       };
       const apply = (badge, rule) => {
         const own = s.shown.replace(/\s+/g, '');
         const neg = !!p && p.sign !== '' && /^[-−]/.test(p.sign);
         let hit = null;
-        if (rule.kind === 'nearest') hit = neg && !rule.signed ? null : shared.nearest?.get(badge.id) ?? null;
+        if (rule.kind === 'replaceImag') {
+          const soul = rule.value.replace(/\s+/g, '');
+          const soulExpr = /^[+\-−]/.test(soul) ? soul : `+${soul}`;
+          if (sameImaginaryParts(own, `0${soulExpr}`)) {
+            const realPart = splitTarget(own, 0);
+            const text = (realPart.base || '0') + soulExpr;
+            const r = evaluate(text);
+            if (r?.badges.has(badge.id) && text !== own) hit = { number: r.number, ep: r.ep };
+          }
+        } else if (rule.kind === 'nearest') hit = neg && !rule.signed ? null : shared.nearest?.get(badge.id) ?? null;
         else if (rule.kind === 'nearestDecimals') hit = shared.nearestDec.get(rule.decimals.n)?.get(badge.id) ?? null;
-        else if (rule.kind === 'next') hit = shared.next?.get(badge.id) ?? null;
+        else if (rule.kind === 'next') hit = neg && !rule.signed ? null : shared.next?.get(badge.id) ?? null;
+        else if (rule.kind === 'nextDecimals') hit = shared.nextDec.get(`${rule.decimals.atMost ? 'm' : 'e'}:${rule.decimals.n}`)?.get(badge.id) ?? null;
         else if (rule.kind === 'exact') {
-          if (p) { const text = compose(p.sign, rule.value, p.dec); const r = evaluate(text); if (r?.badges.has(badge.id) && text !== own) hit = { number: r.number, ep: r.ep }; }
+          if (p && !(neg && !rule.signed)) {
+            const text = compose(p.sign, rule.value, p.dec);
+            const r = evaluate(text);
+            if (r?.badges.has(badge.id) && text !== own) hit = { number: r.number, ep: r.ep };
+          }
+        } else if (rule.kind === 'exactDecimals') {
+          if (p && p.dec) {
+            const dec = rule.decimals.atMost ? rule.value : rule.value.padStart(rule.decimals.n, '0');
+            const text = compose(p.sign, p.whole, dec);
+            const r = evaluate(text);
+            if (r?.badges.has(badge.id) && text !== own) hit = { number: r.number, ep: r.ep };
+          }
         } else if (rule.kind === 'digits') hit = runDigits(rule, badge);
         else if (rule.kind === 'generic') hit = shared.generic?.get(badge.id) ?? null;
-        // A rule that did not work falls back to the small changes, never for a badge that writes digits over the end.
-        if (!hit && rule.kind !== 'generic' && !rule.writes) hit = shared.generic?.get(badge.id) ?? null;
-        return hit && hit.number !== own ? { ...hit, edits: levenshtein(target.base, parseNumber(splitTarget(hit.number, part).base) ? splitTarget(hit.number, part).base : hit.number) } : null;
+        // A rule that did not work falls back to the small changes, never for a badge that writes digits over the end or replaces imaginary parts.
+        if (!hit && rule.kind !== 'generic' && rule.kind !== 'replaceImag' && !rule.writes) hit = shared.generic?.get(badge.id) ?? null;
+        if (!hit || hit.number === own) return null;
+        const fromBase = rule.kind === 'replaceImag' ? own : target.base;
+        const toBase = rule.kind === 'replaceImag' ? hit.number : (parseNumber(splitTarget(hit.number, part).base) ? splitTarget(hit.number, part).base : hit.number);
+        return { ...hit, edits: levenshtein(fromBase, toBase) };
       };
       return { prepare, apply, target };
     };
@@ -744,11 +995,13 @@ export async function jarInPage(op, input = {}) {
       if (reason) return { ...answer, estimated: false, complete: true, after: null };
       const { text, sure } = sentenceFor(badge);
       const rule = compile(text) ?? { kind: 'generic' };
-      const part = isImaginaryBadge(badge) ? Number(/^(?:NEG_)?HCOMPLEX_\d+_(\d+)_/.exec(badge.id)?.[1] ?? 1) || 1 : 0;
-      const rewriter = makeRewriter(s, part >= 1 && part <= 3 ? part : 0);
-      const jobs = new Map([[badge.id, isImaginaryBadge(badge) ? { kind: 'generic' } : rule]]);
+      const partMatch = /^(?:NEG_)?HCOMPLEX_\d+_(\d+)_/.exec(badge.id);
+      const part = isImaginaryBadge(badge) ? (partMatch ? Number(partMatch[1]) : 1) : 0;
+      const rewriter = makeRewriter(s, part >= 1 ? part : 0);
+      const chosenRule = isImaginaryBadge(badge) ? { kind: 'generic' } : rule;
+      const jobs = new Map([[badge.id, { badgeId: badge.id, rule: chosenRule }]]);
       await rewriter.prepare(jobs);
-      const hit = rewriter.apply(badge, jobs.get(badge.id));
+      const hit = rewriter.apply(badge, chosenRule);
       return { ...answer, estimated: !!hit, complete: true, rule: { text, sure: sure && !isImaginaryBadge(badge), random: !!hit?.random }, after: hit ? { ep: hit.ep, rarity: tierOf(hit.ep, hit.number), number: hit.number, edits: hit.edits, random: !!hit.random } : null };
     }
 
@@ -767,9 +1020,12 @@ export async function jarInPage(op, input = {}) {
         const id = String(jar?.badge?.id ?? '');
         if (!id || !get(id)) continue;
         const step = Array.isArray(jar.steps) ? jar.steps.find(text => typeof text === 'string') : undefined;
-        const entry = kept.get(id) ?? { count: 0, sentence: typeof step === 'string' ? step : '' };
+        const sentence = typeof step === 'string' ? step : '';
+        // Imaginary jars carry their own soul's imaginary part in `steps`, so distinct souls stay distinct.
+        const key = /^Replaces its imaginary part/.test(sentence) ? `${id}\0${sentence}` : id;
+        const entry = kept.get(key) ?? { id, count: 0, sentence };
         entry.count++;
-        kept.set(id, entry);
+        kept.set(key, entry);
       }
       return { jars: jars.length, kept };
     };
@@ -791,11 +1047,13 @@ export async function jarInPage(op, input = {}) {
         if (owned.error) return fail(owned.error);
       }
       const p = parseNumber(splitTarget(s.shown, 0).base);
-      // The concrete badges to try: every listed badge, its numbered kinds filled in for this number.
-      const concrete = new Map();
-      const addBadge = badge => { if (badge && !concrete.has(badge.id)) concrete.set(badge.id, badge); };
-      if (owned) for (const id of owned.kept.keys()) addBadge(get(id));
-      else {
+      const hyperInfo = partsOf(s.shown);
+      // The concrete jobs to try: every listed badge (or each distinct owned jar), with its rule.
+      const candidates = new Map();
+      const addCandidate = (key, badge, ownedEntry = null) => { if (badge && !candidates.has(key)) candidates.set(key, { badge, ownedEntry }); };
+      if (owned) {
+        for (const [key, entry] of owned.kept) addCandidate(key, get(entry.id), entry);
+      } else {
         for (const entry of buildList()) {
           const variants = [];
           if (!entry.params?.length) variants.push(entry.id);
@@ -805,40 +1063,63 @@ export async function jarInPage(op, input = {}) {
           for (const id of variants) {
             const badge = get(id);
             if (!badge) continue;
-            addBadge(badge);
-            if (s.kind.negative && entry.negative) addBadge(negativeOf(badge));
+            addCandidate(badge.id, badge);
+            if (s.kind.negative && entry.negative) { const neg = negativeOf(badge); if (neg) addCandidate(neg.id, neg); }
+            // When looking specifically for imaginary badges on a quaternion, octonion or higher number,
+            // also try the HCOMPLEX_<level>_<part>_ variants for the parts present in the number.
+            if (group === 'imaginary' && isImaginaryBadge(badge) && hyperInfo.level >= 2 && !/^(?:NEG_)?HCOMPLEX_/.test(badge.id)) {
+              for (const part of [0, ...hyperInfo.parts]) {
+                const hBadge = get(`HCOMPLEX_${hyperInfo.level}_${part}_${badge.id}`);
+                if (!hBadge) continue;
+                addCandidate(hBadge.id, hBadge);
+                if (s.kind.negative && entry.negative) { const negH = negativeOf(hBadge); if (negH) addCandidate(negH.id, negH); }
+              }
+            }
           }
         }
       }
-      const rewriter = makeRewriter(s, 0);
-      const jobs = new Map();
+      const partFor = (badge, rule) => {
+        if (!isImaginaryBadge(badge) || rule.kind === 'replaceImag') return 0;
+        const m = /^(?:NEG_)?HCOMPLEX_\d+_(\d+)_/.exec(badge.id);
+        return m ? Number(m[1]) : 1;
+      };
+      const jobsByPart = new Map();
       const meta = new Map();
-      for (const badge of concrete.values()) {
+      for (const [key, { badge, ownedEntry }] of candidates) {
         if (judge(s, badge)) continue;
         if (!owned && ((group !== 'all' && groupOf(badge) !== group) || rare(badge))) continue;
-        if (isImaginaryBadge(badge)) continue;
-        const sentence = owned?.kept.get(badge.id)?.sentence ? { text: owned.kept.get(badge.id).sentence, sure: true } : sentenceFor(badge);
-        const rule = compile(sentence.text) ?? { kind: 'generic' };
-        jobs.set(badge.id, rule);
-        meta.set(badge.id, { badge, sentence });
+        const imag = isImaginaryBadge(badge);
+        if (imag && !owned && group !== 'imaginary') continue;
+        const sentence = ownedEntry?.sentence ? { text: ownedEntry.sentence, sure: true } : sentenceFor(badge);
+        const compiled = compile(sentence.text);
+        const rule = compiled?.kind === 'replaceImag' ? compiled : (imag ? { kind: 'generic' } : (compiled ?? { kind: 'generic' }));
+        const part = partFor(badge, rule);
+        if (!jobsByPart.has(part)) jobsByPart.set(part, new Map());
+        jobsByPart.get(part).set(key, { badgeId: badge.id, rule });
+        meta.set(key, { badge, sentence: imag && !ownedEntry?.sentence ? { ...sentence, sure: false } : sentence, ownedEntry });
       }
-      await rewriter.prepare(jobs);
       // One row per number the jars would make: many badges lead to the same number.
       const byNumber = new Map();
-      for (const [id, rule] of jobs) {
-        const hit = rewriter.apply(meta.get(id).badge, rule);
-        if (!hit || !(hit.ep > s.ep)) continue;
-        const { badge, sentence } = meta.get(id);
-        const row = byNumber.get(hit.number) ?? { number: hit.number, ep: hit.ep, edits: hit.edits, rarity: tierOf(hit.ep, hit.number), random: !!hit.random, badges: [] };
-        row.edits = Math.min(row.edits, hit.edits);
-        row.badges.push({ ...summary(badge), edits: hit.edits, guess: !sentence.sure, ...(owned ? { count: owned.kept.get(id).count } : {}) });
-        byNumber.set(hit.number, row);
+      let looked = 0;
+      for (const [part, jobs] of jobsByPart) {
+        const rewriter = makeRewriter(s, part);
+        await rewriter.prepare(jobs);
+        for (const [key, { rule }] of jobs) {
+          looked++;
+          const { badge, sentence, ownedEntry } = meta.get(key);
+          const hit = rewriter.apply(badge, rule);
+          if (!hit || !(hit.ep > s.ep)) continue;
+          const row = byNumber.get(hit.number) ?? { number: hit.number, ep: hit.ep, edits: hit.edits, rarity: tierOf(hit.ep, hit.number), random: !!hit.random, badges: [] };
+          row.edits = Math.min(row.edits, hit.edits);
+          row.badges.push({ ...summary(badge), edits: hit.edits, guess: !sentence.sure, ...(ownedEntry ? { count: ownedEntry.count } : {}) });
+          byNumber.set(hit.number, row);
+        }
       }
       const rows = [...byNumber.values()].sort((a, b) => b.ep - a.ep).slice(0, 40).map(row => {
         const badges = row.badges.sort((a, b) => a.edits - b.edits || b.ep - a.ep);
         return { ...row, gain: row.ep - s.ep, more: Math.max(0, badges.length - 6), badges: badges.slice(0, 6) };
       });
-      return { ok: true, number: s.shown, ep: s.ep, rarity: tierOf(s.ep, s.shown), rows, looked: jobs.size, complete: true, ...(owned ? { jars: owned.jars } : {}) };
+      return { ok: true, number: s.shown, ep: s.ep, rarity: tierOf(s.ep, s.shown), rows, looked, complete: true, ...(owned ? { jars: owned.jars } : {}) };
     }
     return fail('Unknown request.');
   } catch (error) {
@@ -863,24 +1144,42 @@ export function rollSearchInPage(op, input = {}) {
     }
     return null;
   };
-  const clean = text => String(text ?? '').replace(/\s+/g, '').replace(/−/g, '-');
+  const SUB_DIGITS = '₀₁₂₃₄₅₆₇₈₉';
+  const clean = text => String(text ?? '')
+    .replace(/\s+/g, '')
+    .replace(/−/g, '-')
+    .replace(/e([₀-₉]+)/g, (_, digits) => `e_${[...digits].map(ch => SUB_DIGITS.indexOf(ch)).join('')}`);
   // A whole number ("314"), exact decimals (".314" starts the decimals), part of the first number ("12.31"),
-  // or part of the imaginary side ("4i", "+5j").
+  // or part of the imaginary side ("4i", "+5j", "4e_1", "-7e_15").
   const parse = raw => {
     const q = clean(raw);
-    if (!q || q.length > 60 || !/^[-+0-9.ijk]+$/.test(q)) return null;
-    if (/[ijk]/.test(q)) return { kind: 'imag', q };
+    if (!q || q.length > 200) return null;
+    if (/[ijk]|e_[1-9]\d*/.test(q)) {
+      if (!/^[-+0-9.ijk]*$/.test(q.replace(/e_[1-9]\d*/g, ''))) return null;
+      const full = /^[-+]?\d+(?:\.\d+)?[+\-]/.test(q);
+      return { kind: full ? 'full' : 'imag', q, unitEnd: /e_[1-9]\d*$/.test(q) };
+    }
+    if (!/^[-+0-9.]+$/.test(q)) return null;
     if (/^\.\d+$/.test(q)) return { kind: 'dec', q: q.slice(1) };
     if (/^-?\d+\.\d+$/.test(q)) return { kind: 'text', q };
     if (/^\d+$/.test(q)) return { kind: 'whole', q };
     return null;
   };
+  const containsQuery = (haystack, query) => {
+    if (!query.unitEnd) return haystack.includes(query.q);
+    for (let pos = haystack.indexOf(query.q); pos >= 0; pos = haystack.indexOf(query.q, pos + 1)) {
+      const next = haystack[pos + query.q.length];
+      if (!next || !/\d/.test(next)) return true;
+    }
+    return false;
+  };
   const hit = (query, number) => {
     const text = clean(number);
-    const at = text.search(/[+\-]?\d+(?:\.\d+)?[ijk]/);
+    const at = text.search(/[+\-]?(?:\d+(?:\.\d+)?)?(?:[ijk]|e_[1-9]\d*)/);
     const real = at < 0 ? text : text.slice(0, at);
     const tail = at < 0 ? '' : text.slice(at);
-    if (query.kind === 'imag') return tail.includes(query.q);
+    if (query.kind === 'full') return containsQuery(text, query);
+    if (query.kind === 'imag') return containsQuery(tail, query);
     const [whole, decimals = ''] = real.replace(/^-/, '').split('.');
     if (query.kind === 'whole') return whole.includes(query.q);
     if (query.kind === 'dec') return decimals.startsWith(query.q);
@@ -889,6 +1188,35 @@ export function rollSearchInPage(op, input = {}) {
   const state = window[KEY];
 
   if (op === 'stop') { if (state) state.stop = true; return { ok: true }; }
+  if (op === 'go') {
+    const index = Math.floor(Number(input.index));
+    const found = findGrid();
+    if (!found) return { ok: false, error: 'noRolls' };
+    if (!Number.isInteger(index) || index < 0 || index >= found.bulk.grid.length) return { ok: false, error: 'badIndex' };
+    if (found.bulk.phase !== 'paused') return { ok: false, error: 'notPaused' };
+    const { node } = found;
+    // The grid's own layout (batch-layout.ts): 140 px columns, 64 px rows, 12 px gaps (112 / 54 / 8 at 480 px).
+    const mobile = node.clientWidth <= 480;
+    const gap = mobile ? 8 : 12;
+    const rowHeight = mobile ? 54 : 64;
+    const stride = rowHeight + gap;
+    const columns = Math.max(1, Math.floor((Math.min(node.clientWidth, 1160) - gap + gap) / ((mobile ? 112 : 140) + gap)));
+    const row = Math.floor(index / columns);
+    const max = Math.max(0, node.scrollHeight - node.clientHeight);
+    const fromTop = Math.min(max, Math.max(0, gap + row * stride - node.clientHeight / 2 + rowHeight / 2));
+    // The paused grid is a reversed column: scrollTop is 0 at the bottom and negative going up.
+    node.scrollTop = Math.min(0, Math.max(-max, fromTop - max));
+    setTimeout(() => {
+      const grid = node.querySelector('.batch-grid');
+      const startRow = Math.round((grid?.previousElementSibling?.offsetHeight || 0) / stride);
+      const card = grid?.children[index - startRow * columns];
+      if (!card) return;
+      card.style.outline = '3px solid #8b6cff';
+      card.style.outlineOffset = '2px';
+      setTimeout(() => { card.style.outline = ''; card.style.outlineOffset = ''; }, 2500);
+    }, 350);
+    return { ok: true };
+  }
   if (op === 'start') {
     if (state) state.stop = true;
     const query = parse(input.query);
@@ -914,37 +1242,8 @@ export function rollSearchInPage(op, input = {}) {
     const from = Math.max(0, Math.floor(Number(input.from)) || 0);
     return {
       ok: true, scanned: state.scanned, total: state.total, done: state.done, count: state.matches.length,
-      items: state.matches.slice(from, from + 300).map(index => ({ index, number: String(state.grid[index]?.number ?? '').slice(0, 80) })),
+      items: state.matches.slice(from, from + 300).map(index => ({ index, number: String(state.grid[index]?.number ?? '').slice(0, 2000) })),
     };
-  }
-  if (op === 'go') {
-    const index = Math.floor(Number(input.index));
-    if (!Number.isInteger(index) || index < 0 || index >= state.total) return { ok: false, error: 'badIndex' };
-    const found = findGrid();
-    if (!found) return { ok: false, error: 'noRolls' };
-    if (found.bulk.phase !== 'paused') return { ok: false, error: 'notPaused' };
-    const { node } = found;
-    // The grid's own layout (batch-layout.ts): 140 px columns, 64 px rows, 12 px gaps (112 / 54 / 8 at 480 px).
-    const mobile = node.clientWidth <= 480;
-    const gap = mobile ? 8 : 12;
-    const rowHeight = mobile ? 54 : 64;
-    const stride = rowHeight + gap;
-    const columns = Math.max(1, Math.floor((Math.min(node.clientWidth, 1160) - gap + gap) / ((mobile ? 112 : 140) + gap)));
-    const row = Math.floor(index / columns);
-    const max = Math.max(0, node.scrollHeight - node.clientHeight);
-    const fromTop = Math.min(max, Math.max(0, gap + row * stride - node.clientHeight / 2 + rowHeight / 2));
-    // The paused grid is a reversed column: scrollTop is 0 at the bottom and negative going up.
-    node.scrollTop = Math.min(0, Math.max(-max, fromTop - max));
-    setTimeout(() => {
-      const grid = node.querySelector('.batch-grid');
-      const startRow = Math.round((grid?.previousElementSibling?.offsetHeight || 0) / stride);
-      const card = grid?.children[index - startRow * columns];
-      if (!card) return;
-      card.style.outline = '3px solid #8b6cff';
-      card.style.outlineOffset = '2px';
-      setTimeout(() => { card.style.outline = ''; card.style.outlineOffset = ''; }, 2500);
-    }, 350);
-    return { ok: true };
   }
   return { ok: false, error: 'badOp' };
 }

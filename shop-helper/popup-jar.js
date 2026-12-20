@@ -10,6 +10,7 @@
 // in "Ascending Across the Point · 2↔3" or "Decimal Prime Number · 5 places". The player chooses those
 // numbers below the list. Imaginary badges can also be the quaternion, octonion or sedenion version, and
 // a badge with a negative version can be taken as that version.
+import { CHECKER_JAR_KEY, normalizeJarState } from './checker-state.js';
 import { make, send } from './popup-format.js';
 import { formatCompactEP } from './ep-format.js';
 import { normalizeRarity, rarityPill, setRarity } from './popup-rarity.js';
@@ -20,7 +21,7 @@ const el = {
   form: $('jar-form'), number: $('jar-number'), search: $('jar-search'), group: $('jar-group'),
   picker: $('jar-picker'), chosen: $('jar-chosen'), chosenName: $('jar-chosen-name'), chosenEp: $('jar-chosen-ep'), change: $('jar-change'),
   negative: $('jar-negative'), negativeField: $('jar-negative-field'),
-  params: $('jar-params'), imag: $('jar-imag'), type: $('jar-type'), part: $('jar-part'), partField: $('jar-part-field'),
+  params: $('jar-params'), imag: $('jar-imag'), type: $('jar-type'), level: $('jar-level'), levelField: $('jar-level-field'), part: $('jar-part'), partField: $('jar-part-field'),
   list: $('jar-list'), count: $('jar-count'), empty: $('jar-list-empty'), button: $('jar-button'), result: $('jar-result'),
   bestForm: $('best-form'), bestNumber: $('best-number'), bestGroup: $('best-group'),
   bestButton: $('best-button'), bestResult: $('best-result'),
@@ -33,15 +34,33 @@ const full = value => (Math.abs(Number(value)) >= 1e21 ? Number(value).toExponen
 const short = value => formatCompactEP(value);
 
 // Number types an imaginary badge can belong to: the game's hypercomplex levels and their parts.
-export const TYPES = { complex: null, quaternion: { level: 2, parts: 3 }, octonion: { level: 3, parts: 7 }, sedenion: { level: 4, parts: 15 } };
+export const TYPES = {
+  complex: null,
+  quaternion: { level: 2, parts: 3 },
+  octonion: { level: 3, parts: 7 },
+  sedenion: { level: 4, parts: 15 },
+  pathion: { level: 5, parts: 31 },
+  chingon: { level: 6, parts: 63 },
+  routon: { level: 7, parts: 127 },
+  voudon: { level: 8, parts: 255 },
+  higher: null,
+};
+
+export function hyperMeta(type, customLevel = null) {
+  if (type === 'higher') {
+    const level = Number(customLevel);
+    return Number.isInteger(level) && level >= 2 && level <= 16 ? { level, parts: (2 ** level) - 1 } : null;
+  }
+  return TYPES[type] ?? null;
+}
 
 const fill = (text, values) => text.replace(/\{(\w+)\}/g, (_, key) => String(values[key] ?? ''));
 export const labelFor = (badge, values) => fill(badge.label, values);
 
 // The id the game knows the badge by, once its numbers (and number type) are chosen.
-export function badgeIdFor(badge, values, type = 'complex', part = 0) {
+export function badgeIdFor(badge, values, type = 'complex', part = 0, customLevel = null) {
   const id = fill(badge.id, values);
-  const hyper = badge.group === 'imaginary' ? TYPES[type] : null;
+  const hyper = badge.group === 'imaginary' ? hyperMeta(type, customLevel) : null;
   return hyper ? `HCOMPLEX_${hyper.level}_${part}_${id}` : id;
 }
 
@@ -49,13 +68,21 @@ export function badgeIdFor(badge, values, type = 'complex', part = 0) {
 // numbered ones through their pattern, and the NEG_ and HCOMPLEX_ forms are peeled off first.
 export function locateBadge(list, id) {
   let rest = String(id);
-  let negative = false, type = 'complex', part = 0;
-  const hyper = /^HCOMPLEX_(\d+)_(\d+)_(.+)$/.exec(rest);
-  const name = hyper ? Object.keys(TYPES).find(key => TYPES[key]?.level === Number(hyper[1])) : null;
-  if (hyper && name) { type = name; part = Number(hyper[2]); rest = hyper[3]; }
+  let negative = false, type = 'complex', part = 0, level = null;
   if (rest.startsWith('NEG_')) { negative = true; rest = rest.slice(4); }
+  const hyper = /^HCOMPLEX_(\d+)_(\d+)_(.+)$/.exec(rest);
+  if (hyper) {
+    const parsedLevel = Number(hyper[1]);
+    const name = Object.keys(TYPES).find(key => TYPES[key]?.level === parsedLevel);
+    if (name) { type = name; part = Number(hyper[2]); rest = hyper[3]; }
+    else if (Number.isInteger(parsedLevel) && parsedLevel >= 2 && parsedLevel <= 16) {
+      type = 'higher'; level = parsedLevel; part = Number(hyper[2]); rest = hyper[3];
+    }
+  }
+  if (rest.startsWith('NEG_')) { negative = true; rest = rest.slice(4); }
+  const pack = (badge, values) => ({ badge, values, negative, type, part, ...(level !== null ? { level } : {}) });
   const exact = list.find(badge => badge.id === rest);
-  if (exact) return { badge: exact, values: {}, negative, type, part };
+  if (exact) return pack(exact, {});
   for (const badge of list) {
     if (!badge.params?.length) continue;
     const keys = [];
@@ -64,7 +91,7 @@ export function locateBadge(list, id) {
       if (index % 2) { keys.push(piece); source += '(\\d+)'; } else source += piece.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     });
     const match = new RegExp(source + '$').exec(rest);
-    if (match) return { badge, values: Object.fromEntries(keys.map((key, index) => [key, Number(match[index + 1])])), negative, type, part };
+    if (match) return pack(badge, Object.fromEntries(keys.map((key, index) => [key, Number(match[index + 1])])));
   }
   return null;
 }
@@ -83,6 +110,27 @@ let badges = [];
 let loading = false;
 let chosen = null;
 let values = {};
+let lastResult = null;
+let lastBestResult = null;
+let readyToSave = false;
+
+function saveJarState() {
+  if (!readyToSave || !el.form) return;
+  const payload = normalizeJarState({
+    number: el.number.value,
+    search: el.search.value,
+    group: el.group.value,
+    chosen,
+    values,
+    negative: el.negative.checked,
+    type: el.type.value,
+    level: el.level ? Number(el.level.value) : 9,
+    part: Number(el.part.value),
+    result: lastResult,
+    bestResult: lastBestResult,
+  });
+  chrome.storage?.local.set({ [CHECKER_JAR_KEY]: payload }).catch(() => {});
+}
 
 const defaults = badge => Object.fromEntries((badge.params ?? []).map(param => [param.key, param.value]));
 const negativeChosen = () => !!chosen?.negative && !!el.negative?.checked;
@@ -130,7 +178,8 @@ function renderOptions() {
   el.negativeField.hidden = !chosen?.negative;
   if (!chosen?.negative) el.negative.checked = false;
   el.imag.hidden = chosen?.group !== 'imaginary';
-  const type = TYPES[el.type.value];
+  if (el.levelField) el.levelField.hidden = el.type.value !== 'higher';
+  const type = hyperMeta(el.type.value, el.level?.value);
   el.partField.hidden = !type;
   if (type) {
     el.part.max = String(type.parts);
@@ -138,13 +187,14 @@ function renderOptions() {
   }
 }
 
-function pickBadge(next, { negative = false } = {}) {
+function pickBadge(next, { negative = false, persist = true } = {}) {
   chosen = next;
   values = next ? defaults(next) : {};
   if (el.negative) el.negative.checked = negative && !!next?.negative;
   renderOptions();
   renderChosen();
   renderList();
+  if (persist) saveJarState();
 }
 
 // The result sits below the form, which can be taller than the window: bring it into view.
@@ -190,7 +240,7 @@ function summaryCard({ number, rarity, label, ep, gain, was }) {
   return card;
 }
 
-export function render(result, target = el.result) {
+export function render(result, target = el.result, { scroll = true } = {}) {
   const out = make('div', 'jar-answer');
   const holds = !result.reason;
   const after = holds ? result.after : null;
@@ -221,7 +271,7 @@ export function render(result, target = el.result) {
   if (holds && !after) detail.append(make('p', 'fine-print', t('checker.jarUnknown')));
   out.append(detail);
   target.replaceChildren(out);
-  reveal(target);
+  if (scroll) reveal(target);
 }
 
 // The numbers the player typed, or an error saying what range is allowed.
@@ -240,26 +290,31 @@ async function check(event) {
   if (!chosen) { message(el.result, 'checker-error', t('checker.jarNeedBadge')); el.search.focus(); return; }
   const problem = readValues();
   if (problem) { message(el.result, 'checker-error', problem); return; }
+  const customLevel = el.type.value === 'higher' ? Number(el.level?.value) : null;
+  if (chosen.group === 'imaginary' && el.type.value === 'higher' && (!Number.isInteger(customLevel) || customLevel < 2 || customLevel > 16)) {
+    message(el.result, 'checker-error', t('checker.jarRange', { min: 2, max: 16 }));
+    return;
+  }
   const part = Number(el.part.value);
-  const hyper = chosen.group === 'imaginary' ? TYPES[el.type.value] : null;
+  const hyper = chosen.group === 'imaginary' ? hyperMeta(el.type.value, customLevel) : null;
   if (hyper && !(Number.isInteger(part) && part >= 0 && part <= hyper.parts)) { message(el.result, 'checker-error', t('checker.jarRange', { min: 0, max: hyper.parts })); return; }
   el.button.disabled = true;
   message(el.result, 'checker-loading', t('checker.jarChecking'));
-  const reply = await send({ type: 'CHECK_JAR', number, badge: badgeIdFor(chosen, values, el.type.value, part), negative: negativeChosen() });
+  const reply = await send({ type: 'CHECK_JAR', number, badge: badgeIdFor(chosen, values, el.type.value, part, customLevel), negative: negativeChosen() });
   el.button.disabled = false;
-  if (reply.ok && reply.result) render(reply.result);
+  if (reply.ok && reply.result) { lastResult = reply.result; saveJarState(); render(reply.result); }
   else message(el.result, 'checker-error', reply.error || t('checker.jarFailed'));
 }
 
 // ----- Best jar -----
 
-export function renderBest(result, target = el.bestResult) {
+export function renderBest(result, target = el.bestResult, { scroll = true } = {}) {
   const out = make('div', 'jar-answer');
   out.append(summaryCard({ number: result.number, rarity: result.rarity, label: t('checker.jarNow'), ep: result.ep }));
   if (!result.rows.length) {
     out.append(make('p', 'fine-print', t(result.jars === undefined ? 'checker.bestNone' : 'checker.bestOwnedNone')));
     target.replaceChildren(out);
-    reveal(target);
+    if (scroll) reveal(target);
     return;
   }
   out.append(make('p', 'best-intro', result.jars === undefined ? t('checker.bestIntro') : t('checker.bestOwnedSummary', { jars: result.jars })));
@@ -288,7 +343,7 @@ export function renderBest(result, target = el.bestResult) {
   out.append(list, make('p', 'fine-print', t('checker.bestLooked', { count: grouped(result.looked) })));
   if (result.rows.some(row => row.badges.some(badge => badge.guess))) out.append(make('p', 'fine-print', t('checker.bestGuessNote')));
   target.replaceChildren(out);
-  reveal(target);
+  if (scroll) reveal(target);
 }
 
 let bestRows = [];
@@ -302,7 +357,7 @@ async function findBest(event) {
   const leaveOut = { constants: el.leaveConstants.checked, arrows: el.leaveArrows.checked, rare: el.leaveRare.checked, across: el.leaveAcross.checked, places: el.leavePlaces.checked };
   const reply = await send({ type: 'BEST_JARS', number, group: el.bestGroup.value, leaveOut, owned: el.bestOwned.checked });
   el.bestButton.disabled = false;
-  if (reply.ok && reply.result) { bestRows = reply.result.rows; renderBest(reply.result); }
+  if (reply.ok && reply.result) { bestRows = reply.result.rows; lastBestResult = reply.result; saveJarState(); renderBest(reply.result); }
   else message(el.bestResult, 'checker-error', reply.error || t('checker.jarFailed'));
 }
 
@@ -312,20 +367,22 @@ async function openRow(row) {
   const target = locateBadge(badges, row.badges[0]?.id);
   if (!target?.badge) return;
   el.number.value = el.bestNumber.value;
-  pickBadge(target.badge, { negative: target.negative });
+  pickBadge(target.badge, { negative: target.negative, persist: false });
   Object.assign(values, target.values);
   el.type.value = target.type;
+  if (el.level && target.level !== undefined) el.level.value = String(target.level);
   el.part.value = String(target.part);
   renderOptions();
   renderChosen();
+  saveJarState();
   document.getElementById('subtab-jar')?.click();
   await check();
 }
 
 if (el.form) {
   el.form.addEventListener('submit', check);
-  el.search.addEventListener('input', renderList);
-  el.group.addEventListener('change', renderList);
+  el.search.addEventListener('input', () => { renderList(); saveJarState(); });
+  el.group.addEventListener('change', () => { renderList(); saveJarState(); });
   el.search.addEventListener('focus', () => { void loadBadges(); });
   el.list.addEventListener('click', event => {
     const button = event.target instanceof Element ? event.target.closest('button[data-id]') : null;
@@ -333,25 +390,31 @@ if (el.form) {
   });
   el.change.addEventListener('click', () => {
     pickBadge(null);
+    void loadBadges();
     el.search.focus({ preventScroll: true });
   });
+  el.negative.addEventListener('change', saveJarState);
   el.params.addEventListener('input', event => {
     const input = event.target;
     if (!(input instanceof HTMLInputElement) || !input.dataset.key) return;
     values[input.dataset.key] = input.value === '' ? NaN : Number(input.value);
     renderChosen();
+    saveJarState();
   });
-  el.type.addEventListener('change', renderOptions);
+  el.type.addEventListener('change', () => { renderOptions(); saveJarState(); });
+  el.level?.addEventListener('input', () => { renderOptions(); saveJarState(); });
+  el.part.addEventListener('input', saveJarState);
   document.getElementById('jar-examples')?.addEventListener('click', event => {
     const chip = event.target instanceof Element ? event.target.closest('[data-jar-example]') : null;
     if (!chip) return;
     el.number.value = chip.dataset.jarExample;
     el.bestNumber.value = el.number.value;
+    saveJarState();
     el.number.focus({ preventScroll: true });
   });
   // One starting number for both screens.
-  el.number.addEventListener('input', () => { el.bestNumber.value = el.number.value; });
-  el.bestNumber.addEventListener('input', () => { el.number.value = el.bestNumber.value; });
+  el.number.addEventListener('input', () => { el.bestNumber.value = el.number.value; saveJarState(); });
+  el.bestNumber.addEventListener('input', () => { el.number.value = el.bestNumber.value; saveJarState(); });
 
   // A new key, so everyone starts with the four leave-out options on.
   const OPTIONS_KEY = 'bestJarOptions2';
@@ -375,6 +438,32 @@ if (el.form) {
   }).catch(() => {});
   for (const input of Object.values(options)) input.addEventListener('change', saveOptions);
 
+  // Restore saved Jar and Best jar inputs and results when the popup reopens.
+  Promise.all([
+    globalThis.shopHelperI18n?.ready ?? Promise.resolve(),
+    chrome.storage?.local.get([CHECKER_JAR_KEY, 'uiTab', 'uiCheckerSub']).catch(() => ({})),
+  ]).then(([, stored]) => {
+    const saved = normalizeJarState(stored?.[CHECKER_JAR_KEY]);
+    if (saved.number && !el.number.value) { el.number.value = saved.number; el.bestNumber.value = saved.number; }
+    if (saved.search && !el.search.value) el.search.value = saved.search;
+    el.group.value = saved.group;
+    if (saved.chosen) {
+      chosen = saved.chosen;
+      values = { ...defaults(saved.chosen), ...saved.values };
+    }
+    el.negative.checked = saved.negative;
+    el.type.value = saved.type;
+    if (el.level) el.level.value = String(saved.level);
+    el.part.value = String(saved.part);
+    renderOptions();
+    renderChosen();
+    renderList();
+    if (saved.result) { lastResult = saved.result; render(saved.result, el.result, { scroll: false }); }
+    if (saved.bestResult) { lastBestResult = saved.bestResult; bestRows = saved.bestResult.rows; renderBest(saved.bestResult, el.bestResult, { scroll: false }); }
+    if (stored?.uiTab === 'checker' && stored?.uiCheckerSub === 'jar' && !chosen) void loadBadges();
+    readyToSave = true;
+  }).catch(() => { readyToSave = true; });
+
   el.bestForm.addEventListener('submit', findBest);
   el.bestResult.addEventListener('click', event => {
     const button = event.target instanceof Element ? event.target.closest('button[data-index]') : null;
@@ -382,8 +471,15 @@ if (el.form) {
     if (row) void openRow(row);
   });
 
-  globalThis.shopHelperI18n?.onChange?.(() => { renderChosen(); renderOptions(); renderList(); });
+  globalThis.shopHelperI18n?.onChange?.(() => {
+    renderChosen();
+    renderOptions();
+    renderList();
+    if (lastResult) render(lastResult, el.result, { scroll: false });
+    if (lastBestResult) renderBest(lastBestResult, el.bestResult, { scroll: false });
+  });
   // The Checker tab is the only place this shows, so the badges load when it is first used.
   document.getElementById('tab-checker')?.addEventListener('click', () => { void loadBadges(); });
+  document.getElementById('subtab-jar')?.addEventListener('click', () => { void loadBadges(); });
   renderChosen();
 }

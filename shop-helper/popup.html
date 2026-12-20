@@ -459,7 +459,7 @@
                 <form id="number-checker-form" class="checker-form" novalidate>
                   <label class="visually-hidden" for="number-checker-input">Number or expression</label>
                   <div class="input-row">
-                    <input id="number-checker-input" type="text" maxlength="250" autocomplete="off" spellcheck="false" placeholder="Try 123, -12.5, 3+4i …" aria-describedby="number-checker-examples number-checker-help">
+                    <input id="number-checker-input" type="text" maxlength="4000" autocomplete="off" spellcheck="false" placeholder="Try 123, -12.5, 3+4i, 1+2e_1+3e_2 …" aria-describedby="number-checker-examples number-checker-help">
                     <button class="btn btn-primary checker-button" id="number-checker-button" type="submit"><span class="btn-label">Check</span><span class="spinner" aria-hidden="true"></span></button>
                   </div>
                 </form>
@@ -469,6 +469,7 @@
                   <button class="chip chip-button" type="button" data-example="-12.5">-12.5</button>
                   <button class="chip chip-button" type="button" data-example="3+4i">3+4i</button>
                   <button class="chip chip-button" type="button" data-example="1+2i+3j+4k">1+2i+3j+4k</button>
+                  <button class="chip chip-button" type="button" data-example="1+2e_1+3e_2+4e_3+5e_4+6e_5+7e_6+8e_7">1+2e_1+…+8e_7</button>
                   <button class="chip chip-button" type="button" data-example="∅">∅</button>
                   <button class="chip chip-button" type="button" data-example="NaN">NaN</button>
                 </div>
@@ -477,7 +478,7 @@
                   <span class="recent-chips" id="number-checker-recent-chips"></span>
                   <button class="link-button" id="number-checker-recent-clear" type="button">Clear</button>
                 </div>
-                <p class="visually-hidden" id="number-checker-help">Enter up to 250 characters. Checking only previews the result and does not roll or earn EP.</p>
+                <p class="visually-hidden" id="number-checker-help">Enter up to 4000 characters. Checking only previews the result and does not roll or earn EP.</p>
                 <p class="fine-print">Preview only · no roll, no EP earned · needs an open RNGidle tab</p>
               </section>
 
@@ -514,13 +515,14 @@
                 <form id="jar-form" class="jar-form" novalidate>
                   <div class="jar-step">
                     <h3 class="jar-step-title"><span class="jar-step-num" aria-hidden="true">1</span><span data-i18n="checker.jarStep1">Your starting number</span></h3>
-                    <input id="jar-number" class="jar-big-input" type="text" maxlength="250" autocomplete="off" spellcheck="false" data-i18n-attr="placeholder:checker.jarNumberPlaceholder;aria-label:checker.jarNumberLabel" placeholder="Try 12, -12.5, 3+4i …" aria-label="Number you roll">
+                    <input id="jar-number" class="jar-big-input" type="text" maxlength="4000" autocomplete="off" spellcheck="false" data-i18n-attr="placeholder:checker.jarNumberPlaceholder;aria-label:checker.jarNumberLabel" placeholder="Try 12, -12.5, 3+4i, 1+2e_1+3e_2 …" aria-label="Number you roll">
                     <div class="examples" id="jar-examples">
                       <span class="examples-label" data-i18n="checker.examples">Examples</span>
                       <button class="chip chip-button" type="button" data-jar-example="12">12</button>
                       <button class="chip chip-button" type="button" data-jar-example="-12.5">-12.5</button>
                       <button class="chip chip-button" type="button" data-jar-example="3.14159">3.14159</button>
                       <button class="chip chip-button" type="button" data-jar-example="3+4i">3+4i</button>
+                      <button class="chip chip-button" type="button" data-jar-example="1+2e_1+3e_2+4e_3+5e_4+6e_5+7e_6+8e_7">1+2e_1+…+8e_7</button>
                     </div>
                   </div>
 
@@ -558,11 +560,19 @@
                           <select id="jar-type">
                             <option value="complex" data-i18n="checker.jarTypeComplex">Complex (a+bi)</option>
                             <option value="quaternion" data-i18n="checker.jarTypeQuaternion">Quaternion</option>
-                            <option value="octonion" data-i18n="checker.jarTypeOctonion">Octonion</option>
-                            <option value="sedenion" data-i18n="checker.jarTypeSedenion">Sedenion</option>
+                            <option value="octonion" data-i18n="checker.jarTypeOctonion">Octonion (e_1–e_7)</option>
+                            <option value="sedenion" data-i18n="checker.jarTypeSedenion">Sedenion (e_1–e_15)</option>
+                            <option value="pathion" data-i18n="checker.jarTypePathion">Pathion (32D, e_1–e_31)</option>
+                            <option value="chingon" data-i18n="checker.jarTypeChingon">Chingon (64D, e_1–e_63)</option>
+                            <option value="routon" data-i18n="checker.jarTypeRouton">Routon (128D, e_1–e_127)</option>
+                            <option value="voudon" data-i18n="checker.jarTypeVoudon">Voudon (256D, e_1–e_255)</option>
+                            <option value="higher" data-i18n="checker.jarTypeHigher">Higher (custom level)</option>
                           </select>
                         </label>
-                        <label class="field-label" id="jar-part-field" hidden><span data-i18n="checker.jarPartLabel">Part (0 = the whole number)</span>
+                        <label class="field-label" id="jar-level-field" hidden><span data-i18n="checker.jarLevelLabel">Level (5 = 32D, 9 = 512D…)</span>
+                          <input id="jar-level" type="number" min="2" max="16" step="1" inputmode="numeric" value="9">
+                        </label>
+                        <label class="field-label" id="jar-part-field" hidden><span data-i18n="checker.jarPartLabel">Part (0 = whole, 1 = i / e_1…)</span>
                           <input id="jar-part" type="number" min="0" max="3" step="1" inputmode="numeric" value="0">
                         </label>
                       </div>
@@ -587,10 +597,10 @@
                   </div>
                 </div>
                 <form id="rolls-form" class="jar-form" novalidate>
-                  <input id="rolls-query" class="jar-big-input" type="text" maxlength="60" autocomplete="off" spellcheck="false" data-i18n-attr="placeholder:checker.rollsPlaceholder;aria-label:checker.rollsLabel" placeholder="314, .314, 4i …" aria-label="Part to find">
+                  <input id="rolls-query" class="jar-big-input" type="text" maxlength="200" autocomplete="off" spellcheck="false" data-i18n-attr="placeholder:checker.rollsPlaceholder;aria-label:checker.rollsLabel" placeholder="314, .314, 4i, 4e_1 …" aria-label="Part to find">
                   <button class="btn btn-primary btn-large" id="rolls-button" type="submit"><span class="btn-label" data-i18n="checker.rollsFind">Search my rolls</span></button>
                 </form>
-                <p class="fine-print" data-i18n="checker.rollsHelp">“314” finds it in the whole part, “.314” finds decimals that start with it (753291.314, 197342.3148690), “12.31” finds it in the first number, “4i” finds it in the imaginary part. Needs the session’s numbers open on screen (paused) to jump to a hit.</p>
+                <p class="fine-print" data-i18n="checker.rollsHelp">“314” finds it in the whole part, “.314” finds decimals that start with it (753291.314, 197342.3148690), “12.31” finds it in the first number, “4i” or “4e_1” finds it in the imaginary part. Needs the session’s numbers open on screen (paused) to jump to a hit.</p>
               </section>
               <section class="jar-result" id="rolls-result" role="status" aria-live="polite"></section>
             </section>
@@ -607,7 +617,7 @@
                 <form id="best-form" class="jar-form" novalidate>
                   <div class="jar-step">
                     <h3 class="jar-step-title"><span class="jar-step-num" aria-hidden="true">1</span><span data-i18n="checker.jarStep1">Your starting number</span></h3>
-                    <input id="best-number" class="jar-big-input" type="text" maxlength="250" autocomplete="off" spellcheck="false" data-i18n-attr="placeholder:checker.jarNumberPlaceholder;aria-label:checker.jarNumberLabel" placeholder="Try 12, -12.5, 3+4i …" aria-label="Number you roll">
+                    <input id="best-number" class="jar-big-input" type="text" maxlength="4000" autocomplete="off" spellcheck="false" data-i18n-attr="placeholder:checker.jarNumberPlaceholder;aria-label:checker.jarNumberLabel" placeholder="Try 12, -12.5, 3+4i, 1+2e_1+3e_2 …" aria-label="Number you roll">
                   </div>
                   <div class="jar-step">
                     <h3 class="jar-step-title"><span class="jar-step-num" aria-hidden="true">2</span><span data-i18n="checker.bestStep2">What to look through</span></h3>

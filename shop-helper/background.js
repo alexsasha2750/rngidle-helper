@@ -518,7 +518,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === 'CHECK_NUMBER') {
     (async () => {
       const input = typeof message.number === 'string' ? message.number.trim() : '';
-      if (!input || input.length > 250) return { ok: false, error: 'Enter a number of up to 250 characters.' };
+      if (!input || input.length > 4000) return { ok: false, error: 'Enter a number of up to 4000 characters.' };
       const tab = await getTab();
       if (!tab) return { ok: false, error: 'Open an RNGidle tab and wait for the game to load.' };
       try {
@@ -554,8 +554,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       const kind = message.type;
       const number = typeof message.number === 'string' ? message.number.trim() : '';
       const badge = typeof message.badge === 'string' ? message.badge : '';
-      if (kind !== 'JAR_BADGES' && (!number || number.length > 250)) return { ok: false, error: 'Enter a number of up to 250 characters.' };
-      if (kind === 'CHECK_JAR' && !/^[A-Za-z0-9_]{1,120}$/.test(badge)) return { ok: false, error: 'Pick a badge first.' };
+      if (kind !== 'JAR_BADGES' && (!number || number.length > 4000)) return { ok: false, error: 'Enter a number of up to 4000 characters.' };
+      if (kind === 'CHECK_JAR' && !/^[A-Za-z0-9_]{1,160}$/.test(badge)) return { ok: false, error: 'Pick a badge first.' };
       const request = kind === 'JAR_BADGES' ? ['list', {}]
         : kind === 'CHECK_JAR' ? ['check', { number, badge, negative: message.negative === true }]
           : ['best', {
@@ -575,7 +575,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         });
         // The number a jar would make, with the EP and rarity the game gives it.
         const outcome = item => (item && Number.isFinite(item.ep) && typeof item.number === 'string'
-          ? { ep: item.ep, rarity: checkedRarity({ tier: item.rarity }), number: item.number.slice(0, 250), edits: whole(item.edits) ? item.edits : 0, random: item.random === true }
+          ? { ep: item.ep, rarity: checkedRarity({ tier: item.rarity }), number: item.number.slice(0, 4000), edits: whole(item.edits) ? item.edits : 0, random: item.random === true }
           : null);
         if (kind === 'JAR_BADGES') {
           const badges = (Array.isArray(reply.badges) ? reply.badges : []).slice(0, 5000)
@@ -627,11 +627,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       try {
         const frames = await chrome.scripting.executeScript({
           target: { tabId: tab.id }, world: 'MAIN', func: rollSearchInPage,
-          args: [op, { query: typeof message.query === 'string' ? message.query.slice(0, 60) : '', from: Number(message.from) || 0, index: Number(message.index) }],
+          args: [op, { query: typeof message.query === 'string' ? message.query.slice(0, 200) : '', from: Number(message.from) || 0, index: Number(message.index) }],
         });
         const reply = frames?.[0]?.result;
         if (!reply?.ok) return { ok: false, error: String(reply?.error || 'failed').slice(0, 40) };
-        return { ...reply, items: Array.isArray(reply.items) ? reply.items.slice(0, 300).map(item => ({ index: Number(item.index) || 0, number: String(item.number ?? '').slice(0, 80) })) : undefined };
+        return { ...reply, items: Array.isArray(reply.items) ? reply.items.slice(0, 300).map(item => ({ index: Number(item.index) || 0, number: String(item.number ?? '').slice(0, 2000) })) : undefined };
       } catch {
         return { ok: false, error: 'noTab' };
       }

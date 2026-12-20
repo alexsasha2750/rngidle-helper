@@ -1,4 +1,5 @@
 import { blockedBy, BUNDLE_UID, defaultBundle, fromLegacyRule, normalizeBundle } from "./bundle.js";
+import { CHECKER_NUMBER_KEY, normalizeNumberState } from "./checker-state.js";
 import { createBundlePanel } from "./popup-bundle.js";
 import { normalizeRarity, rarityPill, rarityTitle, setRarity } from "./popup-rarity.js";
 import { ensureItemIds } from "./item-ids.js";
@@ -734,6 +735,7 @@ function displayNumberResult(result) {
 async function checkNumber(event) {
   event.preventDefault();
   const number = elements.numberCheckerInput.value.trim();
+  saveNumberState();
   if (!number) {
     displayCheckerMessage("checker-error", "Enter a number or expression to check.");
     elements.numberCheckerInput.focus();
@@ -751,6 +753,8 @@ async function checkNumber(event) {
     } else if (!response.result || typeof response.result !== "object") {
       displayCheckerMessage("checker-error", "The number checker returned an incomplete result. Try again.");
     } else {
+      checker.fullLatest = response.result;
+      saveNumberState();
       displayNumberResult(response.result);
       rememberCheck(response.result);
       // On short screens the score can land below the fold; bring it into view.
@@ -869,14 +873,19 @@ function importSettings(raw) {
 // ---------- number checker: recent checks and compare ----------
 
 const RECENT_LIMIT = 8;
-const checker = { recent: [], pinned: null, latest: null };
+const checker = { recent: [], pinned: null, latest: null, fullLatest: null };
+
+function saveNumberState() {
+  const payload = normalizeNumberState({ input: elements.numberCheckerInput.value, result: checker.fullLatest });
+  chrome.storage.local.set({ [CHECKER_NUMBER_KEY]: payload }).catch(() => {});
+}
 
 function summarizeResult(result) {
   return {
     number: String(result.number ?? ""),
     totalScore: Number(result.totalScore),
     rarity: normalizeRarity(result.rarity),
-    badges: (Array.isArray(result.badges) ? result.badges : []).slice(0, 60).map((badge) => ({
+    badges: (Array.isArray(result.badges) ? result.badges : []).slice(0, 200).map((badge) => ({
       id: String(badge?.id ?? badge?.label ?? ""),
       label: String(badge?.label ?? badge?.id ?? ""),
       emoji: String(badge?.emoji ?? ""),
@@ -989,20 +998,29 @@ function addPinButton(container, result) {
 }
 
 async function loadCheckerExtras() {
+  let savedNumber = { input: "", result: null };
   try {
-    const stored = await chrome.storage.local.get(["checkerRecent", "checkerPinned"]);
+    const stored = await chrome.storage.local.get(["checkerRecent", "checkerPinned", CHECKER_NUMBER_KEY]);
     const valid = (entry) => entry && typeof entry.number === "string" && Number.isFinite(Number(entry.totalScore)) && Array.isArray(entry.badges);
     checker.recent = Array.isArray(stored.checkerRecent) ? stored.checkerRecent.filter(valid).slice(0, RECENT_LIMIT) : [];
     checker.pinned = valid(stored.checkerPinned) ? stored.checkerPinned : null;
+    savedNumber = normalizeNumberState(stored[CHECKER_NUMBER_KEY]);
   } catch {
     checker.recent = [];
     checker.pinned = null;
+  }
+  if (savedNumber.input && !elements.numberCheckerInput.value) elements.numberCheckerInput.value = savedNumber.input;
+  if (savedNumber.result) {
+    checker.fullLatest = savedNumber.result;
+    checker.latest = summarizeResult(savedNumber.result);
+    displayNumberResult(savedNumber.result);
   }
   renderRecent();
   renderCompare();
 }
 
 function bindCheckerExtras() {
+  elements.numberCheckerInput.addEventListener("input", () => saveNumberState());
   elements.recentChips.addEventListener("click", (event) => {
     const chip = event.target.closest("[data-example]");
     if (!chip) return;
